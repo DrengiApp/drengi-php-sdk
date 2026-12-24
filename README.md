@@ -15,13 +15,13 @@ echo $budget['name'], PHP_EOL;
 
 ## Установка
 
-Для локальной разработки расположи приложение и каталог `drengi-php-sdk` рядом.
-В каталоге приложения с `composer.json` выполни команды Composer.
+В каталоге своего приложения выполни команду Composer.
 
 ```sh
-composer config repositories.drengi path ../drengi-php-sdk
-composer require drengi/php-sdk:dev-main
+composer require drengi/php-sdk
 ```
+
+[История изменений](CHANGELOG.md) · [Релизы на GitHub](https://github.com/DrengiApp/drengi-php-sdk/releases)
 
 В нужном бюджете открой «Настройки → API-ключи». Для проверки подключения
 хватит `identity`, для справочников нужен `catalog`, для остатков — `balances`,

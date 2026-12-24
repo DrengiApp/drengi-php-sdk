@@ -2,6 +2,12 @@
     "name": "drengi/php-sdk",
     "description": "PHP client for the Drengi v1 API",
     "type": "library",
+    "keywords": ["drengi", "sdk", "budget", "accounting"],
+    "homepage": "https://github.com/DrengiApp/drengi-php-sdk",
+    "support": {
+        "issues": "https://github.com/DrengiApp/drengi-php-sdk/issues",
+        "source": "https://github.com/DrengiApp/drengi-php-sdk"
+    },
     "license": "0BSD",
     "require": {
         "php": "^8.2",
