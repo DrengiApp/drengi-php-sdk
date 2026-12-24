@@ -1,0 +1,213 @@
+<?php
+declare(strict_types=1);
+
+namespace Drengi\Sdk;
+
+/** @internal Shared by the services of one client. */
+final class Api
+{
+    private readonly string $root;
+    private readonly \SensitiveParameterValue $token;
+    private ?string $budgetUrl = null;
+    private ?array $routes = null;
+
+    public function __construct(string $domain, #[\SensitiveParameter] string $apiKey, private readonly int $timeout)
+    {
+        $origin = strtolower(rtrim($domain, '/'));
+        if (!str_contains($origin, '://')) {
+            $origin = 'https://' . $origin;
+        }
+        if (!preg_match('~^https?://[a-z0-9.-]+(?::[0-9]+)?$~D', $origin)
+            || !filter_var($origin, FILTER_VALIDATE_URL)
+            || (str_starts_with($origin, 'http:') && parse_url($origin, PHP_URL_HOST) !== '127.0.0.1')) {
+            throw new \InvalidArgumentException('Use an HTTPS domain or http://127.0.0.1 with the local port.');
+        }
+        if (!preg_match('/^[a-zA-Z0-9._~-]+$/D', $apiKey) || $timeout < 1) {
+            throw new \InvalidArgumentException('Invalid API key or timeout.');
+        }
+        $this->root = $origin . '/api/v1';
+        $this->token = new \SensitiveParameterValue($apiKey);
+    }
+
+    public function openApi(): array
+    {
+        return $this->get($this->root . '/openapi.json');
+    }
+
+    private function isBudgetLink(mixed $url, string $suffix = ''): bool
+    {
+        // Old and current budget IDs are both valid, even for replay after a rename.
+        $pattern = preg_quote($this->root, '~') . '/budgets/[a-zA-Z0-9_-]{1,128}' . preg_quote($suffix, '~');
+        return is_string($url) && preg_match('~^' . $pattern . '$~D', $url) === 1;
+    }
+
+    public function root(): array
+    {
+        $root = $this->get($this->root);
+        $url = $root['links']['budget'] ?? null;
+        if (($root['version'] ?? null) !== 'v1' || !$this->isBudgetLink($url)) {
+            throw new TransportException('Missing or invalid v1 budget link.');
+        }
+        $this->budgetUrl = $url;
+        $this->routes = null;
+        return $root;
+    }
+
+    private function budgetUrl(): string
+    {
+        if ($this->budgetUrl === null) {
+            $this->root();
+        }
+        return $this->budgetUrl;
+    }
+
+    public function budget(): array
+    {
+        $budget = $this->get($this->budgetUrl());
+        if (!$this->isBudgetLink($budget['links']['self'] ?? null)) {
+            throw new TransportException('Invalid budget response.');
+        }
+        $this->budgetUrl = $budget['links']['self'];
+        $this->routes = ['links' => $budget['links'], 'actions' => $budget['actions'] ?? []];
+        return $budget;
+    }
+
+    public function routes(): array
+    {
+        if ($this->routes === null) {
+            $this->budget();
+        }
+        return $this->routes;
+    }
+
+    public function link(string $name, ?string $id = null): string
+    {
+        $url = $this->routes()['links'][$name] ?? throw new ApiException(403, 'insufficient_scope', 'Missing budget link: ' . $name);
+        if (!$this->isBudgetLink($url, '/' . $name)) {
+            throw new TransportException('Invalid collection link.');
+        }
+        return $id === null ? $url : $url . '/' . self::id($id);
+    }
+
+    public static function id(string $id): string
+    {
+        if (!preg_match('/^[a-zA-Z0-9_-]{1,160}$/D', $id)) {
+            throw new \InvalidArgumentException('Invalid resource ID.');
+        }
+        return $id;
+    }
+
+    public function get(string $url, array $query = []): array
+    {
+        $params = http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+        return $this->request('GET', $url . ($params === '' ? '' : '?' . $params));
+    }
+
+    /** @return \Generator<int, array> */
+    public function pages(array $page): \Generator
+    {
+        while (true) {
+            if (!isset($page['items']) || !is_array($page['items']) || !array_is_list($page['items'])
+                || !is_array($page['links'] ?? null) || !array_key_exists('next', $page['links'])) {
+                throw new TransportException('Invalid page.');
+            }
+            yield $page;
+            $next = $page['links']['next'];
+            if ($next === null) {
+                return;
+            }
+            if (!is_string($next) || $next === ($page['links']['self'] ?? null)) {
+                throw new TransportException('Invalid next link.');
+            }
+            $page = $this->get($next);
+        }
+    }
+
+    private static function uuid(string $id): string
+    {
+        if (!preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iD', $id)) {
+            throw new \InvalidArgumentException('Use a UUID as the request ID.');
+        }
+        return strtolower($id);
+    }
+
+    private static function receipt(array $result, string $requestId): array
+    {
+        if (($result['requestId'] ?? null) !== $requestId || !is_string($result['version'] ?? null)
+            || !is_string($result['action'] ?? null) || !isset($result['transactionId']) && !isset($result['resourceId'])) {
+            throw new TransportException('Invalid write confirmation.');
+        }
+        return $result;
+    }
+
+    public function requestStatus(string $requestId): array
+    {
+        $id = self::uuid($requestId);
+        return self::receipt($this->get($this->budgetUrl() . '/requests/' . $id), $id);
+    }
+
+    public function write(array $document, string $action, string $path, string $requestId, ?array $body): array
+    {
+        $route = $document['actions'][$action] ?? throw new \LogicException('Action unavailable: ' . $action);
+        $method = match ($action) {
+            'delete' => 'DELETE',
+            'update' => 'PATCH',
+            default => 'POST',
+        };
+        $url = $route['href'] ?? '';
+        if (($route['method'] ?? null) !== $method || !$this->isBudgetLink($url, '/' . $path)) {
+            throw new \InvalidArgumentException('Action does not match the requested resource.');
+        }
+        $requestId = self::uuid($requestId);
+        $headers = ['Idempotency-Key: ' . $requestId];
+        if ($method === 'DELETE') {
+            $etag = $route['ifMatch'] ?? '';
+            if (!preg_match('/^"[a-f0-9]{64}"$/D', $etag)) {
+                throw new \InvalidArgumentException('Missing or invalid If-Match value.');
+            }
+            $headers[] = 'If-Match: ' . $etag;
+        }
+        return self::receipt($this->request($method, $url, $headers, $body), $requestId);
+    }
+
+    private function request(string $method, string $url, array $headers = [], ?array $body = null): array
+    {
+        if (($url !== $this->root && !str_starts_with($url, $this->root . '/'))
+            || preg_match('~[\x00-\x20#\\\\]|\.\./~', $url)) {
+            throw new TransportException('Untrusted API link.');
+        }
+        $curl = curl_init($url);
+        if (str_starts_with($url, 'http://127.0.0.1')) {
+            curl_setopt($curl, CURLOPT_NOPROXY, '*');
+        }
+        $headers[] = 'Accept: application/json';
+        if ($url !== $this->root . '/openapi.json') {
+            $headers[] = 'Authorization: Bearer ' . $this->token->getValue();
+        }
+        if ($body !== null) {
+            $headers[] = 'Content-Type: application/json';
+            curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode((object) $body, JSON_THROW_ON_ERROR));
+        }
+        curl_setopt_array($curl, [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => min(10, $this->timeout),
+            CURLOPT_TIMEOUT => $this->timeout,
+        ]);
+        $raw = curl_exec($curl);
+        if ($raw === false) {
+            throw new TransportException('Drengi connection failed.', curl_errno($curl));
+        }
+        $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        $data = json_decode($raw, true, 512, JSON_BIGINT_AS_STRING);
+        if ($status >= 400 && is_string($data['error']['code'] ?? null) && is_string($data['error']['message'] ?? null)) {
+            throw new ApiException($status, $data['error']['code'], $data['error']['message']);
+        }
+        if (!in_array($status, [200, 201], true) || !is_array($data) || array_is_list($data)) {
+            throw new TransportException('Unexpected Drengi response.', $status);
+        }
+        return $data;
+    }
+}

@@ -1,0 +1,11 @@
+/vendor/
+/composer.lock
+/.idea/
+/var/
+/.codex-attachments/
+/AGENTS.md
+.DS_Store
+.env*
+*.key
+*.pem
+*.log

@@ -1,0 +1,168 @@
+# Drengi PHP SDK
+
+PHP-клиент для [API v1 Дреньги](https://github.com/DrengiApp/drengi/blob/master/docs/14-api.md).
+Нужны PHP 8.2 или новее в ветке 8.x и расширение cURL. Один ключ открывает один бюджет.
+
+```php
+use Drengi\Sdk\Client;
+
+require 'vendor/autoload.php';
+
+$client = new Client('drengi.example.com', getenv('DRENGI_TOKEN') ?: throw new RuntimeException('Нужен ключ'));
+$budget = $client->budget();
+echo $budget['name'], PHP_EOL;
+```
+
+## Установка
+
+Для локальной разработки расположи приложение и каталог `drengi-php-sdk` рядом.
+В каталоге приложения с `composer.json` выполни команды Composer.
+
+```sh
+composer config repositories.drengi path ../drengi-php-sdk
+composer require drengi/php-sdk:dev-main
+```
+
+В нужном бюджете открой «Настройки → API-ключи». Для проверки подключения
+хватит `identity`, для справочников нужен `catalog`, для остатков — `balances`,
+для журнала и выписок — `ledger`. Права на запись выдаются отдельно.
+Храни ключ вне кода и передавай его через окружение.
+
+Можно указать домен или полный адрес вида `https://drengi.example.com` без пути.
+Для локальной установки поддерживается `http://127.0.0.1` с портом.
+Третий аргумент `timeout` ограничивает каждый запрос в секундах, по умолчанию 30.
+Клиент не следует перенаправлениям и принимает ссылки только на API той же установки.
+
+## Чтение
+
+```php
+use Drengi\Sdk\TransactionQuery;
+
+$accounts = $client->accounts()->list();
+$assets = $client->assets()->list();
+$balances = $client->balances(date: '2026-03-31', account: 'cash');
+
+foreach ($balances['items'] as $row) {
+    echo $row['assetId'], ' ', $row['amount'], PHP_EOL;
+}
+
+$query = new TransactionQuery(
+    from: '2026-03-01', to: '2026-03-31', account: 'cash', timezone: 'Europe/Berlin',
+);
+foreach ($client->transactions()->iterate($query) as $transaction) {
+    foreach ($transaction['lines'] as $line) {
+        if ($line['matched']) {
+            echo $line['occurredAt'], ' ', $line['amount'], ' ', $line['assetId'], PHP_EOL;
+        }
+    }
+}
+```
+
+Клиент возвращает ассоциативные массивы с именами полей из
+[OpenAPI](https://github.com/DrengiApp/drengi/blob/master/contracts/openapi.json).
+Идентификаторы, версии и суммы остаются строками. Для расчётов используй
+`minor` и точность `scale` из карточки актива. Не переводи деньги во `float`.
+
+- `root()` показывает профиль и права ключа, `budgets()` возвращает список бюджетов
+  ключа, `budget()` заново читает текущий бюджет. Адрес берётся из
+  `links.budget`. Метод `openApi()` загружает схему установки без передачи ключа.
+- У `accounts()`, `assets()`, `categories()`, `sources()` и `tags()` есть
+  `list()`, `get($id)` и `find($id)`. Только `find()` возвращает `null` при
+  отсутствии элемента. Список счетов включает папки. У самих счетов `kind`
+  равен `account`. Методы `authors()` и `instruments()` сразу возвращают списки.
+- `balances()`, `rates()` и `summary()` возвращают ответ целиком. Для оценки
+  остатков укажи `target`. Если нет курсов, проверь `valuation.missingAssetIds`.
+- `transactions()->get($id)` читает операцию. Для выборки `page()` возвращает
+  первую страницу, `iterate()` читает все страницы по мере обхода, `list()`
+  собирает их в один список. Без фильтров запрашивается весь журнал.
+  Параметр `limit` задаёт размер страницы от 1 до 100. Начальные остатки
+  запрашиваются отдельно через `new TransactionQuery(type: 'opening')`.
+- `statement('cash', from: '2026-03-01', to: '2026-03-31')` возвращает
+  первую страницу движений и `totals` за период. Для обхода передай ответ
+  в `$client->pages($first)`. Генератор включает первую страницу.
+- Для синхронизации сохрани `$client->budget()['revision']` перед начальной
+  загрузкой. Читай `$client->pages($client->changes(after: $revision))`.
+  Сохраняй `nextAfter` после обработки каждой страницы. Для следующего опроса
+  передай последнее сохранённое значение.
+
+## Запись
+
+Для каждого нового действия сгенерируй UUID и сохрани его с параметрами
+до отправки. Методам `createExpense`, `createIncome`, `createTransfer`
+и `createExchange` передавай положительные десятичные строки. Знак списания
+и вторую позицию перевода или обмена клиент добавит сам.
+
+```php
+$tx = $client->transactions();
+$requestId = Client::requestId();
+$when = new DateTimeImmutable('2026-03-12T13:00:00+01:00');
+// Сохрани $requestId и параметры операции в своём приложении до вызова.
+$receipt = $tx->createExpense(
+    accountId: 'cash', categoryId: 'food', amount: '12.30', assetId: 'eur',
+    occurredAt: $when, requestId: $requestId, note: 'Обед',
+);
+$id = $receipt['transactionId'];
+```
+
+Для чека из нескольких позиций или перевода с комиссией используй
+`$tx->create($lines, $requestId)`. Здесь действует формат API. В каждой позиции
+укажи `amount` или `minor` со знаком, а время передай строкой с точностью
+до секунды и часовым смещением. Один вызов создаёт одну операцию.
+
+Для правки передай прочитанную операцию и изменения нужных позиций.
+Клиент возьмёт `expectedVersion` и действие из этой операции.
+
+```php
+$transaction = $tx->get($id);
+$patch = [['id' => $transaction['lines'][0]['id'], 'note' => 'Обед в дороге']];
+$editId = Client::requestId();
+// Сохрани $editId, $transaction и $patch перед отправкой.
+$updated = $tx->update($transaction, $patch, $editId);
+```
+
+После правки перечитай операцию. У позиций будут новые ID.
+Для отмены всей операции используй `$tx->void($transaction, $reason, $requestId)`.
+
+У каждого справочника доступны `create($fields, $requestId)`,
+`update($item, $fields, $requestId)` и `delete($item, $requestId)`.
+Для удаления получи свежую карточку через `get()` и проверь `actions.delete`.
+SDK передаст её `ifMatch`. Для объединения дублей сначала вызови
+`previewMerge($sourceId, $targetId)`, проверь `impact` и только потом передай
+ответ в `merge($preview, $requestId)`. Останется элемент `targetId`.
+
+## Ошибки и повторная отправка
+
+- `Drengi\Sdk\ApiException` содержит `status` и `errorCode`. При
+  `snapshot_changed` отбрось незавершённую выборку и начни заново.
+  При `version_conflict` перечитай карточку, при `preview_changed` повтори
+  предпросмотр. Сверь изменения до нового поручения.
+- Отсутствие ссылки на закрытый для чтения раздел даёт `insufficient_scope`.
+  Отсутствие запрошенного действия в переданной карточке вызывает
+  `LogicException`. Для создания чека достаточно `catalog` и
+  `transactions:create`, даже если ключ не может читать журнал.
+- При `Drengi\Sdk\TransportException` или ошибке сервера запись могла пройти.
+  Проверь `$client->requestStatus($requestId)` тем же ключом. Ответ `404`
+  возможен и пока запрос ещё обрабатывается. Для повтора сохрани прежние
+  ключ, UUID, действие и тело. SDK автоматически запись не повторяет.
+
+## Переход с PHP SDK Дребеденег
+
+| Прежний вызов | В Drengi |
+|---|---|
+| `places()->list()`, `currencies()->list()` | `accounts()->list()`, `assets()->list()` |
+| `balance()->list()` | `balances()['items']` |
+| `records()->list(RecordQuery::forDateRange($from, $to))` | `transactions()->list(TransactionQuery::forDateRange($from, $to))` |
+| `records()->createExpense(...)` | `transactions()->createExpense(...)` с UUID |
+| Группировка по идентификатору пары | Одна операция с позициями `lines` и ролями `from`, `to`, `fee` |
+
+При переносе заново сопоставь ID из справочников. Границы периода включают
+обе календарные даты в именованном часовом поясе `$from`. Для точного
+интервала дополнительно сравнивай `occurredAt`. При фильтре по счёту операция
+приходит целиком. Для оборота этого счёта учитывай только позиции с `matched`
+или запрашивай выписку.
+
+## Проверка
+
+В каталоге SDK выполни `composer install` и `composer test`.
+Тесты поднимают временный сервер PHP на `127.0.0.1`. Нужны `proc_open` и
+локальные соединения. Все данные тестовые, ключ от установки не нужен.
