@@ -75,13 +75,41 @@ try {
     $id = Client::requestId();
     check((bool) preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/D', $id));
     $write = $bot->transactions();
-    $receipt = $write->createExpense('cash', 'food', '90071992.54740993', 'btc', $end, $id, 'Обед');
+    $local = $end->setTimezone(new DateTimeZone('Europe/Podgorica'));
+    $receipt = $write->createExpense('cash', 'food', '90071992.54740993', 'btc', $local, $id, 'Обед');
+    check($receipt['sent']['timezone'] === 'Europe/Podgorica');
     $line = $receipt['sent']['lines'][0];
     check($receipt['requestId'] === $id && $line['amount'] === '-90071992.54740993');
     check($line['occurredAt'] === '2026-03-30T01:00:00+02:00' && $line['categoryId'] === 'food');
     check($bot->requestStatus($id)['transactionId'] === $receipt['transactionId']);
     $transfer = $write->createTransfer('cash', 'card', '1.50', 'eur', $start, Client::requestId());
     check(array_column($transfer['sent']['lines'], 'amount') === ['-1.50', '1.50']);
+    check($transfer['sent']['timezone'] === 'UTC');
+    $exchange = $write->createExchange('cash', '1', 'eur', '1.1', 'usd', $local, Client::requestId());
+    check($exchange['sent']['timezone'] === 'Europe/Podgorica');
+    $income = $write->createIncome('cash', 'salary', '1', 'eur', $local, Client::requestId());
+    check($income['sent']['timezone'] === 'Europe/Podgorica');
+    fails(InvalidArgumentException::class, fn() => $write->createExpense('cash', 'food', '1', 'eur', $end, $id));
+    fails(InvalidArgumentException::class, fn() => $write->create([$line], $id));
+    $utcOffset = new DateTimeImmutable('2026-03-29T00:00:00+00:00');
+    fails(InvalidArgumentException::class, fn() => $write->createIncome('cash', 'salary', '1', 'eur', $utcOffset, $id));
+    foreach (['+02:00', '+01:00'] as $offset) {
+        $text = '2026-10-25T02:30:00' . $offset;
+        $fold = (new DateTimeImmutable($text))->setTimezone(new DateTimeZone('Europe/Podgorica'));
+        $sent = $write->createExpense('cash', 'food', '1', 'eur', $fold, Client::requestId())['sent'];
+        check($sent['timezone'] === 'Europe/Podgorica' && $sent['lines'][0]['occurredAt'] === $text);
+    }
+    $line['occurredAt'] = '2026-03-30T01:00:00';
+    $auto = $write->create([$line], Client::requestId());
+    check(!array_key_exists('timezone', $auto['sent']) && $auto['sent']['lines'] === [$line]);
+    $tx = ['id' => 'n1', 'version' => '17', 'actions' => ['update' => [
+        'method' => 'PATCH', 'href' => $url . '/api/v1/budgets/studio/transactions/n1',
+    ]]];
+    $patch = [['id' => '7', 'occurredAt' => '2026-10-25T02:30:00+01:00']];
+    fails(InvalidArgumentException::class, fn() => $write->update($tx, $patch, $id));
+    $edit = $write->update($tx, $patch, Client::requestId(), timezone: 'Europe/Podgorica');
+    check($edit['sent']['timezone'] === 'Europe/Podgorica' && $edit['sent']['lines'] === $patch);
+    check($edit['sent']['expectedVersion'] === '17');
     fails(InvalidArgumentException::class, fn() => $bot->requestStatus('bad'));
     fails(InvalidArgumentException::class, fn() => $write->create([], "bad\r\nX: header"));
     fails(InvalidArgumentException::class, fn() => $write->createIncome('a', 's', '0.00', 'eur', $start, $id));

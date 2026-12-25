@@ -82,6 +82,9 @@ if (($_SERVER['CONTENT_TYPE'] ?? '') === 'application/json') {
     if ($method === 'POST' && $path === '/api/v1/budgets/studio/transactions' && $auth === 'Bearer bot') {
         reply($receipt + ['action' => 'create', 'transactionId' => 'n1', 'sent' => $body], 201);
     }
+    if ($method === 'PATCH' && $path === '/api/v1/budgets/studio/transactions/n1' && $auth === 'Bearer bot') {
+        reply($receipt + ['action' => 'edit', 'transactionId' => 'n1', 'sent' => $body]);
+    }
     if ($method === 'PATCH' && $path === '/api/v1/budgets/renamed/tags/t1'
         && $body === ['expectedVersion' => '15', 'hidden' => true]) {
         reply($receipt + ['action' => 'edit', 'resourceId' => 't1']);

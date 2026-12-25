@@ -35,9 +35,10 @@ final readonly class Transactions
     }
 
     /** @param list<array> $lines Signed amounts or minor units, as in the v1 contract. */
-    public function create(array $lines, string $requestId, string $reason = ''): array
+    public function create(array $lines, string $requestId, string $reason = '', ?string $timezone = null): array
     {
-        return $this->api->write($this->api->routes(), 'createTransaction', 'transactions', $requestId, compact('lines', 'reason'));
+        $body = self::body($lines, $reason, $timezone);
+        return $this->api->write($this->api->routes(), 'createTransaction', 'transactions', $requestId, $body);
     }
 
     public function createExpense(
@@ -51,7 +52,7 @@ final readonly class Transactions
         array $tagIds = [],
     ): array {
         $line = self::line('expense', $accountId, $amount, $assetId, $occurredAt, $note, $tagIds, true);
-        return $this->create([$line + compact('categoryId')], $requestId);
+        return $this->create([$line + compact('categoryId')], $requestId, timezone: self::zone($occurredAt));
     }
 
     public function createIncome(
@@ -65,7 +66,7 @@ final readonly class Transactions
         array $tagIds = [],
     ): array {
         $line = self::line('income', $accountId, $amount, $assetId, $occurredAt, $note, $tagIds, false);
-        return $this->create([$line + compact('sourceId')], $requestId);
+        return $this->create([$line + compact('sourceId')], $requestId, timezone: self::zone($occurredAt));
     }
 
     public function createTransfer(
@@ -81,7 +82,7 @@ final readonly class Transactions
         return $this->create([
             self::line('transfer', $fromAccountId, $amount, $assetId, $occurredAt, $note, $tagIds, true),
             self::line('transfer', $toAccountId, $amount, $assetId, $occurredAt, $note, $tagIds, false),
-        ], $requestId);
+        ], $requestId, timezone: self::zone($occurredAt));
     }
 
     public function createExchange(
@@ -98,7 +99,29 @@ final readonly class Transactions
         return $this->create([
             self::line('exchange', $accountId, $soldAmount, $soldAssetId, $occurredAt, $note, $tagIds, true),
             self::line('exchange', $accountId, $boughtAmount, $boughtAssetId, $occurredAt, $note, $tagIds, false),
-        ], $requestId);
+        ], $requestId, timezone: self::zone($occurredAt));
+    }
+
+    private static function zone(\DateTimeInterface $date): string
+    {
+        $zone = $date->getTimezone()->getName();
+        return $zone === 'Z' ? 'UTC' : $zone;
+    }
+
+    private static function body(array $lines, string $reason, ?string $timezone): array
+    {
+        if ($timezone !== null) {
+            if (!in_array($timezone, \DateTimeZone::listIdentifiers(), true)) {
+                throw new \InvalidArgumentException('Use a named timezone such as Europe/Podgorica or UTC.');
+            }
+            return compact('lines', 'reason', 'timezone');
+        }
+        foreach ($lines as $line) {
+            if (preg_match('/[+-]\d{2}:\d{2}$/D', $line['occurredAt'] ?? '')) {
+                throw new \InvalidArgumentException('A numeric offset requires a named timezone. Use Z for UTC.');
+            }
+        }
+        return compact('lines', 'reason');
     }
 
     private static function line(
@@ -114,11 +137,12 @@ final readonly class Transactions
     }
 
     /** @param list<array> $lines Partial line patches, additions or removals. */
-    public function update(array $transaction, array $lines, string $requestId, string $reason = ''): array
+    public function update(array $transaction, array $lines, string $requestId, string $reason = '', ?string $timezone = null): array
     {
         $expectedVersion = $transaction['version'];
         $path = 'transactions/' . Api::id($transaction['id']);
-        return $this->api->write($transaction, 'update', $path, $requestId, compact('expectedVersion', 'lines', 'reason'));
+        $body = compact('expectedVersion') + self::body($lines, $reason, $timezone);
+        return $this->api->write($transaction, 'update', $path, $requestId, $body);
     }
 
     public function void(array $transaction, string $reason, string $requestId): array
