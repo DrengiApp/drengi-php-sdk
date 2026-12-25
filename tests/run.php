@@ -89,10 +89,17 @@ try {
     check($exchange['sent']['timezone'] === 'Europe/Podgorica');
     $income = $write->createIncome('cash', 'salary', '1', 'eur', $local, Client::requestId());
     check($income['sent']['timezone'] === 'Europe/Podgorica');
-    fails(InvalidArgumentException::class, fn() => $write->createExpense('cash', 'food', '1', 'eur', $end, $id));
-    fails(InvalidArgumentException::class, fn() => $write->create([$line], $id));
+    $fixed = $write->createExpense('cash', 'food', '1', 'eur', $end, Client::requestId())['sent'];
+    check(!array_key_exists('timezone', $fixed) && $fixed['lines'][0]['occurredAt'] === '2026-03-30T01:00:00+02:00');
+    $raw = $write->create([$line], Client::requestId())['sent'];
+    check(!array_key_exists('timezone', $raw) && $raw['lines'] === [$line]);
+    fails(InvalidArgumentException::class, fn() => $write->create([$line], $id, timezone: '+02:00'));
     $utcOffset = new DateTimeImmutable('2026-03-29T00:00:00+00:00');
-    fails(InvalidArgumentException::class, fn() => $write->createIncome('cash', 'salary', '1', 'eur', $utcOffset, $id));
+    $zero = $write->createIncome('cash', 'salary', '1', 'eur', $utcOffset, Client::requestId())['sent'];
+    check(!array_key_exists('timezone', $zero) && $zero['lines'][0]['occurredAt'] === '2026-03-29T00:00:00+00:00');
+    $west = new DateTimeImmutable('2026-12-23T23:41:17-03:30');
+    $pair = $write->createTransfer('cash', 'card', '1', 'eur', $west, Client::requestId())['sent'];
+    check(!array_key_exists('timezone', $pair) && array_column($pair['lines'], 'occurredAt') === array_fill(0, 2, '2026-12-23T23:41:17-03:30'));
     foreach (['+02:00', '+01:00'] as $offset) {
         $text = '2026-10-25T02:30:00' . $offset;
         $fold = (new DateTimeImmutable($text))->setTimezone(new DateTimeZone('Europe/Podgorica'));
@@ -106,7 +113,8 @@ try {
         'method' => 'PATCH', 'href' => $url . '/api/v1/budgets/studio/transactions/n1',
     ]]];
     $patch = [['id' => '7', 'occurredAt' => '2026-10-25T02:30:00+01:00']];
-    fails(InvalidArgumentException::class, fn() => $write->update($tx, $patch, $id));
+    $fixedEdit = $write->update($tx, $patch, Client::requestId())['sent'];
+    check(!array_key_exists('timezone', $fixedEdit) && $fixedEdit['lines'] === $patch);
     $edit = $write->update($tx, $patch, Client::requestId(), timezone: 'Europe/Podgorica');
     check($edit['sent']['timezone'] === 'Europe/Podgorica' && $edit['sent']['lines'] === $patch);
     check($edit['sent']['expectedVersion'] === '17');

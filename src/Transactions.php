@@ -102,26 +102,20 @@ final readonly class Transactions
         ], $requestId, timezone: self::zone($occurredAt));
     }
 
-    private static function zone(\DateTimeInterface $date): string
+    private static function zone(\DateTimeInterface $date): ?string
     {
         $zone = $date->getTimezone()->getName();
+        if ($zone === $date->format('P')) return null;
         return $zone === 'Z' ? 'UTC' : $zone;
     }
 
     private static function body(array $lines, string $reason, ?string $timezone): array
     {
-        if ($timezone !== null) {
-            if (!in_array($timezone, \DateTimeZone::listIdentifiers(), true)) {
-                throw new \InvalidArgumentException('Use a named timezone such as Europe/Podgorica or UTC.');
-            }
-            return compact('lines', 'reason', 'timezone');
+        if ($timezone === null) return compact('lines', 'reason');
+        if (!in_array($timezone, \DateTimeZone::listIdentifiers(), true)) {
+            throw new \InvalidArgumentException('Use a named timezone such as Europe/Podgorica or UTC.');
         }
-        foreach ($lines as $line) {
-            if (preg_match('/[+-]\d{2}:\d{2}$/D', $line['occurredAt'] ?? '')) {
-                throw new \InvalidArgumentException('A numeric offset requires a named timezone. Use Z for UTC.');
-            }
-        }
-        return compact('lines', 'reason');
+        return compact('lines', 'reason', 'timezone');
     }
 
     private static function line(
