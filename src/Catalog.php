@@ -6,17 +6,22 @@ namespace Drengi\Sdk;
 final readonly class Catalog
 {
     /** @internal */
-    public function __construct(private Api $api, private string $collection, private string $createAction) {}
+    public function __construct(
+        private Api $api,
+        private string $collection,
+        private string $createAction,
+        private array $query = [],
+    ) {}
 
     /** @return list<array{id:string, name:string, version:string, ...}> */
     public function list(): array
     {
-        return $this->api->get($this->api->link($this->collection))['items'];
+        return $this->api->get($this->api->link($this->collection), $this->query)['items'];
     }
 
     public function get(string $id): array
     {
-        return $this->api->get($this->api->link($this->collection, $id));
+        return $this->api->get($this->api->link($this->collection, $id), $this->query);
     }
 
     public function find(string $id): ?array

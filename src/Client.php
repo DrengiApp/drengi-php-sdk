@@ -46,9 +46,52 @@ final readonly class Client
         return $this->api->requestStatus($requestId);
     }
 
-    public function accounts(): Catalog
+    /** @param 'url'|'data'|null $icon Embed icon instead of iconId in list(), get() and find(). */
+    public function accounts(?string $icon = null): Catalog
     {
-        return new Catalog($this->api, 'accounts', 'createAccount');
+        if ($icon !== null) {
+            self::checkIconFormat($icon);
+        }
+        return new Catalog($this->api, 'accounts', 'createAccount', compact('icon'));
+    }
+
+    /**
+     * @param list<string>|null $ids Omit for the entire gallery, or pass 1–100 IDs.
+     * @param 'url'|'data' $format
+     * @return list<array{id:string, createdAt:?string, url:string, links:array{self:string}}>
+     */
+    public function icons(?array $ids = null, string $format = 'url'): array
+    {
+        self::checkIconFormat($format);
+        if ($ids !== null) {
+            if ($ids === [] || count($ids) > 100) {
+                throw new \InvalidArgumentException('Pass 1 to 100 icon IDs.');
+            }
+            foreach ($ids as $id) {
+                Api::id($id);
+            }
+        }
+        return $this->api->get($this->api->link('icons'), [
+            'ids' => $ids === null ? null : implode(',', $ids),
+            'format' => $format,
+        ])['items'];
+    }
+
+    /**
+     * @param 'url'|'data' $format
+     * @return array{id:string, createdAt:?string, url:string, links:array{self:string}}
+     */
+    public function icon(string $id, string $format = 'url'): array
+    {
+        self::checkIconFormat($format);
+        return $this->api->get($this->api->link('icons', $id), compact('format'));
+    }
+
+    private static function checkIconFormat(string $format): void
+    {
+        if (!in_array($format, ['url', 'data'], true)) {
+            throw new \InvalidArgumentException('Use url or data for icons.');
+        }
     }
 
     public function categories(): Catalog

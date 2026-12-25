@@ -34,12 +34,42 @@ if ($path === '/api/v1/budgets/studio') {
         $data['actions']['createTransaction'] = ['method' => 'POST', 'href' => "$budget/transactions"];
     } else {
         $data['links']['transactions'] = "$budget/transactions";
+        $data['links']['accounts'] = "$budget/accounts";
+        $data['links']['icons'] = "$budget/icons";
+        $data['actions']['createAccount'] = ['method' => 'POST', 'href' => "$budget/accounts"];
     }
     reply($data);
 }
 
 $etag = '"' . str_repeat('a', 64) . '"';
 if ($method === 'GET') {
+    $icon = ['id' => 'i1', 'createdAt' => null, 'links' => ['self' => "$budget/icons/i1"]];
+    $icon['url'] = 'https://drengi.example.com/icons/example.png';
+    $inline = $icon;
+    $inline['url'] = 'data:image/png;base64,iVBORw0KGgo=';
+    $inline['links']['self'] .= '?format=data';
+    if ($path === '/api/v1/budgets/studio/icons') {
+        if ($_GET === ['format' => 'url']) {
+            reply(['items' => [$icon]]);
+        }
+        if (($_GET['ids'] ?? '') === 'i1,missing,i1' && ($_GET['format'] ?? '') === 'data') {
+            reply(['items' => [$inline]]);
+        }
+    }
+    if ($path === '/api/v1/budgets/studio/icons/i1') {
+        reply($_GET === ['format' => 'data'] ? $inline : $icon);
+    }
+    if ($path === '/api/v1/budgets/studio/accounts' || $path === '/api/v1/budgets/studio/accounts/card') {
+        $card = ['id' => 'card', 'name' => 'Карта', 'version' => '16', 'description' => "Билеты\nОтель",
+            'actions' => ['update' => ['method' => 'PATCH', 'href' => "$budget/accounts/card"]]];
+        $card += match ($_GET) {
+            [] => ['iconId' => 'i1'],
+            ['icon' => 'url'] => ['icon' => $icon],
+            ['icon' => 'data'] => ['icon' => $inline],
+            default => reply(['error' => ['code' => 'invalid_parameter', 'message' => 'Unexpected query']], 422),
+        };
+        reply(basename($path) === 'card' ? $card : ['items' => [$card]]);
+    }
     if ($path === '/api/v1/budgets/studio/tags/t1') {
         $href = "$root/budgets/renamed/tags/t1";
         reply(['id' => 't1', 'version' => '15', 'actions' => [
@@ -79,6 +109,14 @@ if ($method === 'DELETE' && $path === '/api/v1/budgets/renamed/tags/t1'
 }
 if (($_SERVER['CONTENT_TYPE'] ?? '') === 'application/json') {
     $body = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+    if ($method === 'POST' && $path === '/api/v1/budgets/studio/accounts' && !$_GET
+        && $body === ['name' => 'Карта', 'description' => "Билеты\nОтель"]) {
+        reply($receipt + ['action' => 'create', 'resourceId' => 'card'], 201);
+    }
+    if ($method === 'PATCH' && $path === '/api/v1/budgets/studio/accounts/card' && !$_GET
+        && $body === ['expectedVersion' => '16', 'description' => '']) {
+        reply($receipt + ['action' => 'edit', 'resourceId' => 'card']);
+    }
     if ($method === 'POST' && $path === '/api/v1/budgets/studio/transactions' && $auth === 'Bearer bot') {
         reply($receipt + ['action' => 'create', 'transactionId' => 'n1', 'sent' => $body], 201);
     }

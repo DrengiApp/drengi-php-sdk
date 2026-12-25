@@ -85,6 +85,49 @@ foreach ($client->transactions()->iterate($query) as $transaction) {
   Сохраняй `nextAfter` после обработки каждой страницы. Для следующего опроса
   передай последнее сохранённое значение.
 
+### Описания и иконки счетов
+
+Начиная с Drengi 0.9.6, `accounts()->list()`, `get()` и `find()` возвращают
+у счетов и папок `description` и `iconId`. Без описания придёт пустая строка,
+без иконки — `iconId: null`. Для чтения достаточно права `catalog:read`.
+
+Чтобы получить все счета с картинками за один запрос, укажи `icon`.
+Вместо `iconId` придёт объект `icon` или `null`.
+
+```php
+foreach ($client->accounts(icon: 'url')->list() as $account) {
+    $description = $account['description'];
+    $src = $account['icon']['url'] ?? null;
+}
+
+$card = $client->accounts(icon: 'data')->get('card');
+$inline = $card['icon']['url'] ?? null;
+```
+
+В формате `url` поле `url` содержит публичную ссылку на PNG. По ней картинку
+может открыть любой. Не отправляй по этой ссылке ключ API. В формате `data`
+то же поле содержит встроенный PNG вида `data:image/png;base64,…`.
+
+Галерею можно читать отдельно, в том числе получать свободные иконки.
+
+```php
+$card = $client->accounts()->get('card');
+if ($card['iconId'] !== null) {
+    $icon = $client->icon($card['iconId']);
+}
+
+$gallery = $client->icons();
+foreach (array_chunk(array_column($gallery, 'id'), 100) as $ids) {
+    $images = $client->icons(ids: $ids, format: 'data');
+    // Обработай эту группу картинок.
+}
+```
+
+В `icons(ids: …)` передай от 1 до 100 ID. Сервер пропускает повторы и неизвестные
+ID. Для одной неизвестной иконки `icon()` вернёт ошибку `404`. Оба метода
+принимают `format` и по умолчанию возвращают ссылки. Назначить иконку счёту
+или папке можно в интерфейсе Дренег.
+
 ## Запись
 
 Для каждого нового действия сгенерируй UUID и сохрани его с параметрами
@@ -151,6 +194,18 @@ $updated = $tx->update($transaction, $patch, $editId);
 SDK передаст её `ifMatch`. Для объединения дублей сначала вызови
 `previewMerge($sourceId, $targetId)`, проверь `impact` и только потом передай
 ответ в `merge($preview, $requestId)`. Останется элемент `targetId`.
+
+При создании и правке счёта или папки передай `description` в массиве полей.
+Допустимо до 10 000 символов с переносами строк. Чтобы сохранить старый текст,
+пропусти поле. Чтобы очистить его, передай пустую строку.
+
+```php
+$accounts = $client->accounts();
+$card = $accounts->get('card');
+$editId = Client::requestId();
+// Сохрани UUID и параметры правки до отправки.
+$receipt = $accounts->update($card, ['description' => 'Для поездок'], $editId);
+```
 
 ## Ошибки и повторная отправка
 

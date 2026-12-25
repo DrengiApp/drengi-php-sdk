@@ -122,6 +122,29 @@ try {
     fails(InvalidArgumentException::class, fn() => $write->create([], "bad\r\nX: header"));
     fails(InvalidArgumentException::class, fn() => $write->createIncome('a', 's', '0.00', 'eur', $start, $id));
 
+    $accounts = $client->accounts();
+    $fields = ['name' => 'Карта', 'description' => "Билеты\nОтель"];
+    $created = $accounts->create($fields, Client::requestId());
+    $card = $accounts->get($created['resourceId']);
+    check($card['description'] === $fields['description'] && $card['iconId'] === 'i1' && !isset($card['icon']));
+    $icon = $client->icon($card['iconId']);
+    check($client->icons() === [$icon] && str_ends_with($icon['url'], '.png'));
+    $inline = $client->icon('i1', format: 'data');
+    check(str_starts_with($inline['url'], 'data:image/png;base64,'));
+    check($client->icons(['i1', 'missing', 'i1'], format: 'data') === [$inline]);
+    $listed = $client->accounts(icon: 'url')->list()[0];
+    check($listed['icon'] === $icon && !array_key_exists('iconId', $listed));
+    $expanded = $client->accounts(icon: 'data');
+    check($expanded->find('card')['icon'] === $inline && $expanded->find('missing') === null);
+    check($expanded->update($listed, ['description' => ''], Client::requestId())['action'] === 'edit');
+    check($accounts->list()[0] === $card);
+    check(fails(ApiException::class, fn() => $client->icon('missing'))->status === 404);
+    check(fails(ApiException::class, fn() => $bot->icons())->errorCode === 'insufficient_scope');
+    foreach ([[], ['i1,i2'], array_fill(0, 101, 'i1')] as $ids) {
+        fails(InvalidArgumentException::class, fn() => $client->icons($ids));
+    }
+    fails(InvalidArgumentException::class, fn() => $client->icon('../i1'));
+
     $tags = $client->tags();
     check($tags->find('missing') === null);
     $item = $tags->get('t1');
@@ -130,7 +153,7 @@ try {
     fails(InvalidArgumentException::class, fn() => $client->accounts()->delete($item, Client::requestId()));
     $item['actions']['delete']['ifMatch'] .= "\r\nX: header";
     fails(InvalidArgumentException::class, fn() => $tags->delete($item, Client::requestId()));
-    echo "OK discovery, authentication, paging, errors, writes and catalog versions\n";
+    echo "OK discovery, authentication, paging, errors, writes, catalog versions and icons\n";
 } finally {
     proc_terminate($server);
     fclose($pipes[2]);
