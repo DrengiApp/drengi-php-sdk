@@ -53,6 +53,24 @@ final readonly class Transactions
         return $this->api->item($this->api->link('transactions', $id), $id, $timeDetails ? ['timeDetails' => 'true'] : []);
     }
 
+    /**
+     * @param array{rules?:list<array>, undoVersion?:string, timezone?:string, previewToken?:string, offset?:int, limit?:int, status?:string} $fields
+     * @return array{previewToken:string, items:list<array>, nextOffset:?int, counts:array, crossings:array, total:int, timezone:string}
+     */
+    public function previewTimeChange(array $fields): array
+    {
+        return $this->api->previewTimeChange($fields);
+    }
+
+    /**
+     * @param array{previewToken:string, rules?:list<array>, undoVersion?:string, timezone?:string, excludeIds?:list<string>, excludeBlocked?:bool, reason?:string} $fields
+     * @return array{action:'timeChange', operations:int, requestId:string, version:string, ...}
+     */
+    public function applyTimeChange(array $fields, string $requestId): array
+    {
+        return $this->api->applyTimeChange($fields, $requestId);
+    }
+
     /** Use fullwidth brackets so text from an external source cannot mention or create tags. */
     public static function plainNote(string $note): string
     {

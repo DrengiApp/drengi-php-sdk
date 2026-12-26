@@ -192,6 +192,16 @@ try {
     check($busy->status === 409 && $busy->errorCode === 'catalog_in_use');
     check($busy->details === ['accountIds' => ['card'], 'folderIds' => []]);
 
+    $journal = $client->transactions();
+    $undo = ['undoVersion' => '16'];
+    $preview = $journal->previewTimeChange($undo);
+    check($preview['items'][0]['id'] === 'n1' && $preview['nextOffset'] === null);
+    $plan = $undo + ['previewToken' => $preview['previewToken']];
+    fails(TransportException::class, fn() => $journal->previewTimeChange($plan + ['offset' => 1]));
+    fails(InvalidArgumentException::class, fn() => $journal->applyTimeChange($undo, Client::requestId()));
+    $change = $journal->applyTimeChange($plan, Client::requestId());
+    check($change['action'] === 'timeChange' && $change['operations'] === 1);
+
     $tags = $client->tags();
     fails(TransportException::class, fn() => $tags->list());
     fails(TransportException::class, fn() => $tags->get('wrong'));

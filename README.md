@@ -272,6 +272,35 @@ $editId = Client::requestId();
 $receipt = $accounts->update($card, ['description' => 'Для поездок'], $editId);
 ```
 
+### Групповая правка времени
+
+Ключу нужны чтение журнала и `transactions:update`. Сначала получи предпросмотр.
+Например, `keepInstant` сохраняет момент покупки при смене часового пояса.
+
+```php
+$tx = $client->transactions();
+$item = $tx->get($id);
+$plan = ['rules' => [[
+    'id' => $item['id'], 'expectedVersion' => $item['version'],
+    'mode' => 'keepInstant', 'targetZone' => 'Europe/Podgorica',
+]]];
+$preview = $tx->previewTimeChange($plan);
+```
+
+Сверь `counts`, `crossings` и время `before` и `after` в позициях `items`.
+Если `nextOffset` не равен `null`, повтори предпросмотр с исходным планом,
+`previewToken` и `offset` из `nextOffset`. В запрос на применение передай
+исходный план без параметров страницы. Сохрани его с токеном и новым UUID.
+
+```php
+$confirmed = $plan + ['previewToken' => $preview['previewToken']];
+$receipt = $tx->applyTimeChange($confirmed, $requestId);
+```
+
+Для отмены пройди оба шага заново с `['undoVersion' => $receipt['version']]`
+и другим UUID. Правила отбора и исключения описаны в
+[документации API](https://github.com/DrengiApp/drengi/blob/v0.9.7/docs/14-api.md#правка-времени).
+
 ## Ошибки и повторная отправка
 
 - `Drengi\Sdk\ApiException` содержит `status`, `errorCode` и `details`

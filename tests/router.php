@@ -154,6 +154,14 @@ if ($method === 'DELETE' && $path === '/api/v1/budgets/renamed/tags/t1'
 }
 if (($_SERVER['CONTENT_TYPE'] ?? '') === 'application/json') {
     $body = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+    if ($method === 'POST' && $path === '/api/v1/budgets/studio/time-changes/preview'
+        && !isset($_SERVER['HTTP_IDEMPOTENCY_KEY'])) {
+        reply(['items' => [['id' => 'n1']], 'previewToken' => 'preview', 'nextOffset' => $body['offset'] ?? null]);
+    }
+    if ($method === 'POST' && $path === '/api/v1/budgets/studio/time-changes'
+        && $body === ['undoVersion' => '16', 'previewToken' => 'preview'] && $id !== '') {
+        reply($receipt + ['action' => 'timeChange', 'operations' => 1]);
+    }
     if ($method === 'POST' && $path === '/api/v1/budgets/studio/icons'
         && $body === ['url' => 'data:image/png;base64,iVBORw0KGgo=']) {
         reply($receipt + ['action' => 'create', 'resource' => 'icons', 'resourceId' => 'i2'], 201);

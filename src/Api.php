@@ -206,6 +206,28 @@ final class Api
         return self::receipt($this->get($this->budgetUrl() . '/requests/' . $id), $id);
     }
 
+    public function previewTimeChange(array $fields): array
+    {
+        $preview = $this->request('POST', $this->budgetUrl() . '/time-changes/preview', [], $fields);
+        self::checkItems($preview);
+        if (!is_string($preview['previewToken'] ?? null) || trim($preview['previewToken']) === ''
+            || !array_key_exists('nextOffset', $preview)
+            || ($preview['nextOffset'] !== null && (!is_int($preview['nextOffset']) || $preview['nextOffset'] <= ($fields['offset'] ?? 0)))) {
+            throw new TransportException('Invalid time change preview.');
+        }
+        return $preview;
+    }
+
+    public function applyTimeChange(array $fields, string $requestId): array
+    {
+        if (!is_string($fields['previewToken'] ?? null) || trim($fields['previewToken']) === '') {
+            throw new \InvalidArgumentException('Pass the previewToken from previewTimeChange().');
+        }
+        $id = self::uuid($requestId);
+        $result = $this->request('POST', $this->budgetUrl() . '/time-changes', ['Idempotency-Key: ' . $id], $fields);
+        return self::receipt($result, $id, 'timeChange', 'time-changes');
+    }
+
     public function write(array $document, string $action, string $path, string $requestId, ?array $body): array
     {
         $route = $document['actions'][$action] ?? throw new \LogicException('Action unavailable: ' . $action);
