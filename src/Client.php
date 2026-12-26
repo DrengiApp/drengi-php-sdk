@@ -45,6 +45,11 @@ final readonly class Client
         return $this->api->openApi();
     }
 
+    /**
+     * @return array{requestId:string, version:string, action:'create'|'edit'|'void', transactionId:string, ...}
+     *     |array{requestId:string, version:string, action:'create'|'edit'|'delete'|'merge', resource:string, resourceId:string, targetId?:string, ...}
+     *     |array{requestId:string, version:string, action:'timeChange', operations:int, ...}
+     */
     public function requestStatus(string $requestId): array
     {
         return $this->api->requestStatus($requestId);

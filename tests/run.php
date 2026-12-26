@@ -79,6 +79,7 @@ try {
     fails(TransportException::class, fn() => $bot->requestStatus('00000000-0000-4000-8000-000000000003'));
     fails(TransportException::class, fn() => $bot->requestStatus('00000000-0000-4000-8000-000000000004'));
     fails(TransportException::class, fn() => $write->create([$line], Client::requestId(), 'wrong receipt'));
+    fails(TransportException::class, fn() => $write->create([$line], Client::requestId(), 'wrong action'));
     check($bot->openApi()['openapi'] === '3.1.1');
     $transfer = $write->createTransfer('cash', 'card', '1.50', 'eur', $start, Client::requestId());
     check(array_column($transfer['sent']['lines'], 'amount') === ['-1.50', '1.50']);
@@ -153,6 +154,8 @@ try {
     check($expanded->update($listed, ['description' => ''], Client::requestId())['action'] === 'edit');
     check($accounts->list()[0] === $card);
     check($accounts->indexed() === ['card' => $card]);
+    fails(TransportException::class, fn() => $client->categories()->list());
+    fails(TransportException::class, fn() => $client->sources()->indexed());
     check(fails(ApiException::class, fn() => $client->icon('missing'))->status === 404);
     check(fails(ApiException::class, fn() => $bot->icons())->errorCode === 'insufficient_scope');
     foreach ([[], ['i1,i2'], array_fill(0, 101, 'i1')] as $ids) {

@@ -40,6 +40,8 @@ if ($path === '/api/v1/budgets/studio') {
     } else {
         $data['links']['transactions'] = "$budget/transactions";
         $data['links']['accounts'] = "$budget/accounts";
+        $data['links']['categories'] = "$budget/categories";
+        $data['links']['sources'] = "$budget/sources";
         $data['links']['icons'] = "$budget/icons";
         $data['actions']['createIcon'] = ['method' => 'POST', 'href' => "$budget/icons"];
         $data['actions']['createAccount'] = ['method' => 'POST', 'href' => "$budget/accounts"];
@@ -51,6 +53,12 @@ $etag = '"' . str_repeat('a', 64) . '"';
 if ($method === 'GET') {
     if ($path === '/api/v1/budgets/studio/tags') {
         reply(['links' => ['self' => "$budget/tags"]]);
+    }
+    if ($path === '/api/v1/budgets/studio/categories') {
+        reply(['items' => [['name' => 'Food']]]);
+    }
+    if ($path === '/api/v1/budgets/studio/sources') {
+        reply(['items' => [['id' => 's1'], ['id' => 's1']]]);
     }
     if ($path === '/api/v1/budgets/studio/tags/wrong') {
         reply(['id' => 'someone-else']);
@@ -187,6 +195,9 @@ if (($_SERVER['CONTENT_TYPE'] ?? '') === 'application/json') {
     if ($method === 'POST' && $path === '/api/v1/budgets/studio/transactions' && $auth === 'Bearer bot') {
         if (($body['reason'] ?? '') === 'wrong receipt') {
             reply($receipt + ['action' => 'delete', 'resource' => 'icons', 'resourceId' => 'i1']);
+        }
+        if (($body['reason'] ?? '') === 'wrong action') {
+            reply($receipt + ['action' => 'edit', 'transactionId' => 'n1']);
         }
         reply($receipt + ['action' => 'create', 'transactionId' => 'n1', 'sent' => $body], 201);
     }
