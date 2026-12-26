@@ -53,6 +53,12 @@ final readonly class Transactions
         return $this->api->item($this->api->link('transactions', $id), $id, $timeDetails ? ['timeDetails' => 'true'] : []);
     }
 
+    /** Use fullwidth brackets so text from an external source cannot mention or create tags. */
+    public static function plainNote(string $note): string
+    {
+        return strtr($note, ['[' => '［', ']' => '］']);
+    }
+
     /** @param list<array> $lines Signed amounts or minor units, as in the v1 contract. */
     public function create(array $lines, string $requestId, string $reason = '', ?string $timezone = null): array
     {
@@ -62,7 +68,7 @@ final readonly class Transactions
 
     public function createExpense(
         string $accountId,
-        string $categoryId,
+        ?string $categoryId,
         string $amount,
         string $assetId,
         \DateTimeInterface $occurredAt,
@@ -71,12 +77,15 @@ final readonly class Transactions
         array $tagIds = [],
     ): array {
         $line = self::line('expense', $accountId, $amount, $assetId, $occurredAt, $note, $tagIds, true);
-        return $this->create([$line + compact('categoryId')], $requestId, timezone: self::zone($occurredAt));
+        if ($categoryId !== null) {
+            $line['categoryId'] = $categoryId;
+        }
+        return $this->create([$line], $requestId, timezone: self::zone($occurredAt));
     }
 
     public function createIncome(
         string $accountId,
-        string $sourceId,
+        ?string $sourceId,
         string $amount,
         string $assetId,
         \DateTimeInterface $occurredAt,
@@ -85,7 +94,10 @@ final readonly class Transactions
         array $tagIds = [],
     ): array {
         $line = self::line('income', $accountId, $amount, $assetId, $occurredAt, $note, $tagIds, false);
-        return $this->create([$line + compact('sourceId')], $requestId, timezone: self::zone($occurredAt));
+        if ($sourceId !== null) {
+            $line['sourceId'] = $sourceId;
+        }
+        return $this->create([$line], $requestId, timezone: self::zone($occurredAt));
     }
 
     public function createTransfer(
@@ -130,6 +142,17 @@ final readonly class Transactions
 
     private static function body(array $lines, string $reason, ?string $timezone): array
     {
+        if (!array_is_list($lines) || !$lines || count($lines) > 150) {
+            throw new \InvalidArgumentException('Pass a list of 1 to 150 lines. Use array_values() after filtering.');
+        }
+        foreach ($lines as $line) {
+            if (!is_array($line) || array_is_list($line)) {
+                throw new \InvalidArgumentException('Each line must be an associative array.');
+            }
+            if (array_key_exists('tagIds', $line) && (!is_array($line['tagIds']) || !array_is_list($line['tagIds']))) {
+                throw new \InvalidArgumentException('Pass tagIds as a list. Use array_values() after filtering.');
+            }
+        }
         if ($timezone === null) return compact('lines', 'reason');
         if (!in_array($timezone, \DateTimeZone::listIdentifiers(), true)) {
             throw new \InvalidArgumentException('Use a named timezone such as Europe/Podgorica or UTC.');

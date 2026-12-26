@@ -4,6 +4,7 @@ declare(strict_types=1);
 use Drengi\Sdk\ApiException;
 use Drengi\Sdk\Client;
 use Drengi\Sdk\TransactionQuery;
+use Drengi\Sdk\Transactions;
 use Drengi\Sdk\TransportException;
 
 if (PHP_SAPI !== 'cli') {
@@ -113,6 +114,16 @@ try {
     check($exchange['sent']['timezone'] === 'Europe/Podgorica');
     $income = $write->createIncome('cash', 'salary', '1', 'eur', $local, Client::requestId());
     check($income['sent']['timezone'] === 'Europe/Podgorica');
+    $note = Transactions::plainNote('POS [ticket [42]]');
+    check($note === 'POS ［ticket ［42］］' && Transactions::plainNote($note) === $note);
+    $expense = $write->createExpense('cash', null, '1', 'eur', $local, Client::requestId(), $note, ['t1']);
+    $sent = $expense['sent']['lines'][0];
+    check(!array_key_exists('categoryId', $sent) && $sent['note'] === $note && $sent['tagIds'] === ['t1']);
+    $income = $write->createIncome('cash', null, '1', 'eur', $local, Client::requestId(), '[tag]');
+    check(!array_key_exists('sourceId', $income['sent']['lines'][0]) && $income['sent']['lines'][0]['note'] === '[tag]');
+    fails(InvalidArgumentException::class, fn() => $write->create([4 => $line], Client::requestId()));
+    fails(InvalidArgumentException::class, fn() => $write->create([['tagIds' => [2 => 't1']]], Client::requestId()));
+    fails(InvalidArgumentException::class, fn() => $write->create(array_fill(0, 151, $line), Client::requestId()));
     foreach (['GMT', 'Etc/UTC'] as $alias) {
         $gmt = $start->setTimezone(new DateTimeZone($alias));
         check(TransactionQuery::forDateRange($gmt, $gmt)->timezone === 'UTC');
