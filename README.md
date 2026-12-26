@@ -18,10 +18,14 @@ echo $budget['name'], PHP_EOL;
 В каталоге своего приложения выполни команду Composer.
 
 ```sh
-composer require drengi/php-sdk
+composer require 'drengi/php-sdk:^0.3'
 ```
 
 [История изменений](CHANGELOG.md) · [Релизы на GitHub](https://github.com/DrengiApp/drengi-php-sdk/releases)
+
+Возможности SDK 0.3.0 проверены с Drengi 0.9.7. При обновлении с 0.2.x
+поменяй ограничение версии в Composer. До обновления проверь
+[статус незавершённых записей](#ошибки-и-повторная-отправка).
 
 В нужном бюджете открой «Настройки → API-ключи». Для проверки подключения
 хватит `identity`, для справочников нужен `catalog`, для остатков — `balances`,
@@ -90,8 +94,8 @@ foreach ($client->transactions()->iterate($query) as $transaction) {
 ### Точные интервалы и позиции
 
 `TransactionQuery::forDateRange($from, $to)` включает оба календарных дня.
-У `forInterval($from, $before)` начало включительно, конец исключительно,
-границы задаются с точностью до секунды. По умолчанию сравниваются моменты.
+В `forInterval($from, $before)` начало входит в интервал, конец исключён.
+Границы задаются с точностью до секунды. По умолчанию сравниваются моменты.
 
 ```php
 $from = new DateTimeImmutable('2026-10-25T02:30:00+02:00');
@@ -163,10 +167,14 @@ SDK отправляет картинку в JSON как `data:` URL. Подой
 до 5 МиБ и 16 Мп. Для каждого действия сохраняй свой UUID и параметры до отправки.
 
 ```php
+$uploadId = Client::requestId();
 $fields = ['url' => 'data:image/png;base64,' . base64_encode($pngBytes)];
+// Сохрани $uploadId и $fields.
 $created = $client->createIcon($fields, $uploadId);
 $accounts = $client->accounts();
 $card = $accounts->get('card');
+$assignId = Client::requestId();
+// Сохрани $assignId, $card и ID иконки.
 $accounts->update($card, ['iconId' => $created['resourceId']], $assignId);
 ```
 
@@ -212,7 +220,7 @@ $id = $receipt['transactionId'];
 на дату операции. Если известно только смещение, достаточно, например,
 `new DateTimeImmutable('2026-12-24T01:00:00+01:00')`. SDK передаст исходное
 время со смещением без поля `timezone`. Для явного UTC используй `Z` или
-`new DateTimeZone('UTC')`.
+`new DateTimeZone('UTC')`. Имена `GMT`, `Etc/GMT` и `Etc/UTC` SDK приводит к `UTC`.
 Если известен момент и нужен город, сначала переведи объект в его пояс через
 `setTimezone()`. Момент сохранится.
 
@@ -295,7 +303,9 @@ $preview = $tx->previewTimeChange($plan);
 
 ```php
 $confirmed = $plan + ['previewToken' => $preview['previewToken']];
-$receipt = $tx->applyTimeChange($confirmed, $requestId);
+$changeId = Client::requestId();
+// Сохрани $changeId и $confirmed.
+$receipt = $tx->applyTimeChange($confirmed, $changeId);
 ```
 
 Для отмены пройди оба шага заново с `['undoVersion' => $receipt['version']]`
