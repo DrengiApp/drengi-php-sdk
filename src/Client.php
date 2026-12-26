@@ -33,7 +33,11 @@ final readonly class Client
 
     public function budgets(): array
     {
-        return $this->api->get($this->root()['links']['budgets'])['items'];
+        $url = $this->root()['links']['budgets'] ?? null;
+        if (!is_string($url)) {
+            throw new TransportException('Missing budgets link.');
+        }
+        return $this->api->collection($url)['items'];
     }
 
     public function openApi(): array
@@ -71,7 +75,7 @@ final readonly class Client
                 Api::id($id);
             }
         }
-        return $this->api->get($this->api->link('icons'), [
+        return $this->api->collection($this->api->link('icons'), [
             'ids' => $ids === null ? null : implode(',', $ids),
             'format' => $format,
         ])['items'];
@@ -84,7 +88,7 @@ final readonly class Client
     public function icon(string $id, string $format = 'url'): array
     {
         self::checkIconFormat($format);
-        return $this->api->get($this->api->link('icons', $id), compact('format'));
+        return $this->api->item($this->api->link('icons', $id), $id, compact('format'));
     }
 
     private static function checkIconFormat(string $format): void
@@ -116,12 +120,12 @@ final readonly class Client
 
     public function instruments(): array
     {
-        return $this->api->get($this->api->link('instruments'))['items'];
+        return $this->api->collection($this->api->link('instruments'))['items'];
     }
 
     public function authors(): array
     {
-        return $this->api->get($this->api->link('authors'))['items'];
+        return $this->api->collection($this->api->link('authors'))['items'];
     }
 
     /** @return array{items: list<array{accountId:string, assetId:string, amount:string, minor:string}>, valuation?:array, ...} */
@@ -132,12 +136,12 @@ final readonly class Client
         ?string $timezone = null,
         ?string $through = null,
     ): array {
-        return $this->api->get($this->api->link('balances'), compact('date', 'account', 'target', 'timezone', 'through'));
+        return $this->api->collection($this->api->link('balances'), compact('date', 'account', 'target', 'timezone', 'through'));
     }
 
     public function rates(?string $date = null, ?string $timezone = null): array
     {
-        return $this->api->get($this->api->link('rates'), compact('date', 'timezone'));
+        return $this->api->collection($this->api->link('rates'), compact('date', 'timezone'));
     }
 
     public function summary(
@@ -149,7 +153,7 @@ final readonly class Client
         ?string $author = null,
         ?string $timezone = null,
     ): array {
-        return $this->api->get($this->api->link('summary'), compact('from', 'to', 'account', 'asset', 'tag', 'author', 'timezone'));
+        return $this->api->collection($this->api->link('summary'), compact('from', 'to', 'account', 'asset', 'tag', 'author', 'timezone'));
     }
 
     public function transactions(): Transactions
@@ -165,12 +169,12 @@ final readonly class Client
         ?string $timezone = null,
         int $limit = 50,
     ): array {
-        return $this->api->get($this->api->link('accounts', $account) . '/statement', compact('from', 'to', 'asset', 'timezone', 'limit'));
+        return $this->api->collection($this->api->link('accounts', $account) . '/statement', compact('from', 'to', 'asset', 'timezone', 'limit'));
     }
 
     public function changes(string $after = '0', int $limit = 50): array
     {
-        return $this->api->get($this->api->link('changes'), compact('after', 'limit'));
+        return $this->api->collection($this->api->link('changes'), compact('after', 'limit'));
     }
 
     /** @return \Generator<int, array> Includes the first page. Stops before links.poll. */

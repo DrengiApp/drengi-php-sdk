@@ -104,12 +104,43 @@ final class Api
         return $this->request('GET', $url . ($params === '' ? '' : '?' . $params));
     }
 
+    public function item(string $url, string $id, array $query = []): array
+    {
+        $item = $this->get($url, $query);
+        if (($item['id'] ?? null) !== $id) {
+            throw new TransportException('Missing or unexpected resource ID.');
+        }
+        return $item;
+    }
+
+    public function collection(string $url, array $query = []): array
+    {
+        $data = $this->get($url, $query);
+        self::checkItems($data);
+        return $data;
+    }
+
+    private static function checkItems(array $data): void
+    {
+        if (!is_array($data['items'] ?? null) || !array_is_list($data['items'])) {
+            throw new TransportException('Expected an items list.');
+        }
+        foreach ($data['items'] as $item) {
+            if (!is_array($item) || array_is_list($item)) {
+                throw new TransportException('Expected an object in items.');
+            }
+        }
+    }
+
     /** @return \Generator<int, array> */
     public function pages(array $page): \Generator
     {
+        // Brent's cycle detection keeps one checkpoint even for very long exports.
+        $current = $checkpoint = $page['links']['self'] ?? null;
+        $remaining = $window = 2;
         while (true) {
-            if (!isset($page['items']) || !is_array($page['items']) || !array_is_list($page['items'])
-                || !is_array($page['links'] ?? null) || !array_key_exists('next', $page['links'])) {
+            self::checkItems($page);
+            if (!is_array($page['links'] ?? null) || !array_key_exists('next', $page['links'])) {
                 throw new TransportException('Invalid page.');
             }
             yield $page;
@@ -117,9 +148,15 @@ final class Api
             if ($next === null) {
                 return;
             }
-            if (!is_string($next) || $next === ($page['links']['self'] ?? null)) {
+            if (!is_string($next) || $next === ($page['links']['self'] ?? null) || $next === $current || $next === $checkpoint) {
                 throw new TransportException('Invalid next link.');
             }
+            if (--$remaining === 0) {
+                $checkpoint = $next;
+                $window *= 2;
+                $remaining = $window;
+            }
+            $current = $next;
             $page = $this->get($next);
         }
     }

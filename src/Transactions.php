@@ -10,7 +10,7 @@ final readonly class Transactions
 
     public function page(TransactionQuery $query = new TransactionQuery()): array
     {
-        return $this->api->get($this->api->link('transactions'), (array) $query);
+        return $this->api->collection($this->api->link('transactions'), (array) $query);
     }
 
     /** @return \Generator<int, array{id:string, type:string, version:string, lines:list<array>, ...}> */
@@ -31,7 +31,7 @@ final readonly class Transactions
 
     public function get(string $id): array
     {
-        return $this->api->get($this->api->link('transactions', $id));
+        return $this->api->item($this->api->link('transactions', $id), $id);
     }
 
     /** @param list<array> $lines Signed amounts or minor units, as in the v1 contract. */

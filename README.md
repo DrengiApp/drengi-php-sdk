@@ -67,7 +67,8 @@ foreach ($client->transactions()->iterate($query) as $transaction) {
   ключа, `budget()` заново читает текущий бюджет. Адрес берётся из
   `links.budget`. Метод `openApi()` загружает схему установки без передачи ключа.
 - У `accounts()`, `assets()`, `categories()`, `sources()` и `tags()` есть
-  `list()`, `get($id)` и `find($id)`. Только `find()` возвращает `null` при
+  `list()`, `indexed()`, `get($id)` и `find($id)`. Например, `$client->accounts()->indexed()`
+  вернёт все счета и папки по ID за один запрос к справочнику. Только `find()` возвращает `null` при
   отсутствии элемента. Список счетов включает папки. У самих счетов `kind`
   равен `account`. Методы `authors()` и `instruments()` сразу возвращают списки.
 - `balances()`, `rates()` и `summary()` возвращают ответ целиком. Для оценки

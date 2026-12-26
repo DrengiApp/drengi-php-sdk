@@ -16,18 +16,33 @@ final readonly class Catalog
     /** @return list<array{id:string, name:string, version:string, ...}> */
     public function list(): array
     {
-        return $this->api->get($this->api->link($this->collection), $this->query)['items'];
+        return $this->api->collection($this->api->link($this->collection), $this->query)['items'];
+    }
+
+    /** @return array<string|int, array{id:string, name:string, version:string, ...}> */
+    public function indexed(): array
+    {
+        $byId = [];
+        foreach ($this->list() as $item) {
+            $id = $item['id'] ?? null;
+            if (!is_string($id) || $id === '' || isset($byId[$id])) {
+                throw new TransportException('Missing or duplicate catalog ID.');
+            }
+            $byId[$id] = $item;
+        }
+        return $byId;
     }
 
     public function get(string $id): array
     {
-        return $this->api->get($this->api->link($this->collection, $id), $this->query);
+        return $this->api->item($this->api->link($this->collection, $id), $id, $this->query);
     }
 
     public function find(string $id): ?array
     {
+        $url = $this->api->link($this->collection, $id);
         try {
-            return $this->get($id);
+            return $this->api->item($url, $id, $this->query);
         } catch (ApiException $error) {
             if ($error->status !== 404 || $error->errorCode !== 'not_found') {
                 throw $error;

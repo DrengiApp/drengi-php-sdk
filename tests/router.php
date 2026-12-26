@@ -24,6 +24,9 @@ if ($auth === 'Bearer redirect' && $path === '/api/v1') {
     header('Location: ' . $budget);
     exit;
 }
+if ($auth === 'Bearer missing-root') {
+    reply(['error' => ['code' => 'not_found', 'message' => 'Root unavailable']], 404);
+}
 if (!in_array($auth, ['Bearer reader', 'Bearer bot'], true)) {
     reply(['error' => ['code' => 'invalid_token', 'message' => 'Invalid key']], 401);
 }
@@ -45,6 +48,16 @@ if ($path === '/api/v1/budgets/studio') {
 
 $etag = '"' . str_repeat('a', 64) . '"';
 if ($method === 'GET') {
+    if ($path === '/api/v1/budgets/studio/tags') {
+        reply(['links' => ['self' => "$budget/tags"]]);
+    }
+    if ($path === '/api/v1/budgets/studio/tags/wrong') {
+        reply(['id' => 'someone-else']);
+    }
+    if ($path === '/api/v1/budgets/studio/loop') {
+        $next = (int) $_GET['page'] % 3 + 1;
+        reply(['items' => [], 'links' => ['next' => "$budget/loop?page=$next"]]);
+    }
     $icon = ['id' => 'i1', 'createdAt' => null, 'links' => ['self' => "$budget/icons/i1"]];
     $icon['url'] = 'https://drengi.example.com/icons/example.png';
     $inline = $icon;

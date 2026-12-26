@@ -143,6 +143,7 @@ try {
     check($expanded->find('card')['icon'] === $inline && $expanded->find('missing') === null);
     check($expanded->update($listed, ['description' => ''], Client::requestId())['action'] === 'edit');
     check($accounts->list()[0] === $card);
+    check($accounts->indexed() === ['card' => $card]);
     check(fails(ApiException::class, fn() => $client->icon('missing'))->status === 404);
     check(fails(ApiException::class, fn() => $bot->icons())->errorCode === 'insufficient_scope');
     foreach ([[], ['i1,i2'], array_fill(0, 101, 'i1')] as $ids) {
@@ -151,6 +152,15 @@ try {
     fails(InvalidArgumentException::class, fn() => $client->icon('../i1'));
 
     $tags = $client->tags();
+    fails(TransportException::class, fn() => $tags->list());
+    fails(TransportException::class, fn() => $tags->get('wrong'));
+    fails(ApiException::class, fn() => (new Client($url, 'missing-root'))->tags()->find('missing'));
+    $loop = ['items' => [], 'links' => ['next' => "$url/api/v1/budgets/studio/loop?page=1"]];
+    fails(TransportException::class, function () use ($client, $loop) {
+        foreach ($client->pages($loop) as $i => $page) {
+            check($i < 12);
+        }
+    });
     check($tags->find('missing') === null);
     $item = $tags->get('t1');
     check($tags->update($item, ['hidden' => true], Client::requestId())['action'] === 'edit');
