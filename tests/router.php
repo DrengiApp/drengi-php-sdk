@@ -92,7 +92,20 @@ if ($method === 'GET') {
             'delete' => ['method' => 'DELETE', 'href' => $href, 'ifMatch' => $etag],
         ]]);
     }
+    if ($path === '/api/v1/budgets/studio/transactions/n1' && $_GET === ['timeDetails' => 'true']) {
+        reply(['id' => 'n1', 'lines' => [['recordedZone' => 'Europe/Berlin']]]);
+    }
     if ($path === '/api/v1/budgets/studio/transactions') {
+        if (isset($_GET['timeBasis']) || ($_GET['cursor'] ?? '') === 'more') {
+            $more = isset($_GET['cursor']);
+            $row = ['id' => $more ? 'n2' : 'n1', 'type' => 'transfer',
+                'lines' => [['matched' => false, 'role' => 'from'], ['matched' => true, 'role' => 'to']]];
+            reply(['items' => [$row], 'query' => $_GET,
+                'links' => ['next' => $more ? null : "$budget/transactions?cursor=more"]]);
+        }
+        if (($_GET['text'] ?? '') === 'missing-flag') {
+            reply(['items' => [['id' => 'n1', 'type' => 'income', 'lines' => [['id' => '1']]]], 'links' => ['next' => null]]);
+        }
         if (isset($_GET['cursor'])) {
             if ($_SERVER['QUERY_STRING'] !== 'cursor=opaque%2B%2F') {
                 reply(['error' => ['code' => 'invalid_parameter', 'message' => 'Cursor changed']], 422);

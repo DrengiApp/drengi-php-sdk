@@ -86,6 +86,35 @@ foreach ($client->transactions()->iterate($query) as $transaction) {
   Сохраняй `nextAfter` после обработки каждой страницы. Для следующего опроса
   передай последнее сохранённое значение.
 
+### Точные интервалы и позиции
+
+`TransactionQuery::forDateRange($from, $to)` включает оба календарных дня.
+У `forInterval($from, $before)` начало включительно, конец исключительно,
+границы задаются с точностью до секунды. По умолчанию сравниваются моменты.
+
+```php
+$from = new DateTimeImmutable('2026-10-25T02:30:00+02:00');
+$before = new DateTimeImmutable('2026-10-25T02:30:00+01:00');
+$query = TransactionQuery::forInterval($from, $before, account: 'card', timeDetails: true);
+foreach ($client->transactions()->matchedLines($query) as $line) {
+    echo $line['transactionId'], ' ', $line['wall'], ' ', $line['minor'], PHP_EOL;
+}
+```
+
+В примере выбран один час при переводе стрелок. Для отбора по местным часам
+самих записей задай `timeBasis: 'wall'`. У аргументов возьмутся показания
+часов без пересчёта пояса. В конструкторе `TransactionQuery` можно передать
+`timeBasis`, `fromAt` и `beforeAt` вместе с другими фильтрами вместо `from` и `to`.
+Для `instant` нужны строки со смещением или `Z`, для `wall` — без смещения.
+`recordedZone` и `recordedOffset` принимают значения через запятую, например
+`'Europe/Berlin,unnamed'` и `'+02:00'`. `timeDetails: true` доступен и в
+`transactions()->get($id, timeDetails: true)`. Для датированных позиций он
+добавляет `wall`, `recordedZone`, `recordedOffset` и `calculatedOffset`.
+
+`matchedLines()` обходит страницы и возвращает только позиции с `matched: true`,
+добавляя `transactionId` и `transactionType`. Для разбора обеих сторон
+перевода или комиссии используй `iterate()`, он сохраняет операцию целиком.
+
 ### Описания и иконки счетов
 
 Начиная с Drengi 0.9.6, `accounts()->list()`, `get()` и `find()` возвращают
@@ -246,7 +275,7 @@ $receipt = $accounts->update($card, ['description' => 'Для поездок'], 
 
 При переносе заново сопоставь ID из справочников. Границы периода включают
 обе календарные даты в именованном часовом поясе `$from`. Для точного
-интервала дополнительно сравнивай `occurredAt`. При фильтре по счёту операция
+интервала используй `forInterval()`. При фильтре по счёту операция
 приходит целиком. Для оборота этого счёта учитывай только позиции с `matched`
 или запрашивай выписку.
 

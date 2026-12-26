@@ -66,6 +66,25 @@ try {
     $tx = $client->transactions();
     $items = $tx->list(new TransactionQuery(text: 'A & Б', limit: 1));
     check(array_column($items, 'id') === ['n1', 'n2']);
+    $from = new DateTimeImmutable('2026-10-25T02:30:00+02:00');
+    $before = new DateTimeImmutable('2026-10-25T02:30:00+01:00');
+    $range = TransactionQuery::forInterval($from, $before, account: 'card', timeDetails: true,
+        recordedZone: 'Europe/Berlin,unnamed', recordedOffset: '+02:00');
+    $params = $tx->page($range)['query'];
+    check($params['fromAt'] === $from->format(DATE_ATOM) && $params['beforeAt'] === $before->format(DATE_ATOM));
+    check($params['timeBasis'] === 'instant' && $params['timeDetails'] === 'true' && $params['account'] === 'card');
+    check($params['recordedOffset'] === '+02:00' && $params['recordedZone'] === 'Europe/Berlin,unnamed');
+    $lines = iterator_to_array($tx->matchedLines($range));
+    check(array_column($lines, 'transactionId') === ['n1', 'n2'] && array_column($lines, 'role') === ['to', 'to']);
+    check($lines[0]['transactionType'] === 'transfer');
+    check($tx->get('n1', timeDetails: true)['lines'][0]['recordedZone'] === 'Europe/Berlin');
+    $wall = TransactionQuery::forInterval($from, $from->modify('+1 second'), timeBasis: 'wall');
+    $params = $tx->page($wall)['query'];
+    check($params['beforeAt'] === '2026-10-25T02:30:01' && !isset($params['timeDetails']));
+    fails(InvalidArgumentException::class, fn() => TransactionQuery::forInterval($from, $before, timeBasis: 'wall'));
+    fails(InvalidArgumentException::class, fn() => TransactionQuery::forInterval($before, $from));
+    fails(InvalidArgumentException::class, fn() => new TransactionQuery(from: '2026-04-01', timeBasis: 'instant'));
+    fails(TransportException::class, fn() => iterator_to_array($tx->matchedLines(new TransactionQuery(text: 'missing-flag'))));
     $error = fails(ApiException::class, fn() => $tx->list(new TransactionQuery(text: 'conflict')));
     check($error->status === 409 && $error->errorCode === 'snapshot_changed');
     $error = fails(TransportException::class, fn() => $tx->list());
@@ -94,6 +113,11 @@ try {
     check($exchange['sent']['timezone'] === 'Europe/Podgorica');
     $income = $write->createIncome('cash', 'salary', '1', 'eur', $local, Client::requestId());
     check($income['sent']['timezone'] === 'Europe/Podgorica');
+    foreach (['GMT', 'Etc/UTC'] as $alias) {
+        $gmt = $start->setTimezone(new DateTimeZone($alias));
+        check(TransactionQuery::forDateRange($gmt, $gmt)->timezone === 'UTC');
+        check($write->createIncome('cash', 'salary', '1', 'eur', $gmt, Client::requestId())['sent']['timezone'] === 'UTC');
+    }
     $fixed = $write->createExpense('cash', 'food', '1', 'eur', $end, Client::requestId())['sent'];
     check(!array_key_exists('timezone', $fixed) && $fixed['lines'][0]['occurredAt'] === '2026-03-30T01:00:00+02:00');
     $raw = $write->create([$line], Client::requestId())['sent'];

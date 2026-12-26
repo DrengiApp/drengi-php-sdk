@@ -10,7 +10,7 @@ final readonly class Transactions
 
     public function page(TransactionQuery $query = new TransactionQuery()): array
     {
-        return $this->api->collection($this->api->link('transactions'), (array) $query);
+        return $this->api->collection($this->api->link('transactions'), $query->parameters());
     }
 
     /** @return \Generator<int, array{id:string, type:string, version:string, lines:list<array>, ...}> */
@@ -29,9 +29,28 @@ final readonly class Transactions
         return iterator_to_array($this->iterate($query), false);
     }
 
-    public function get(string $id): array
+    /** @return \Generator<int, array{transactionId:string, transactionType:string, matched:true, ...}> */
+    public function matchedLines(TransactionQuery $query = new TransactionQuery()): \Generator
     {
-        return $this->api->item($this->api->link('transactions', $id), $id);
+        foreach ($this->iterate($query) as $transaction) {
+            if (!is_string($transaction['id'] ?? null) || !is_string($transaction['type'] ?? null)
+                || !is_array($transaction['lines'] ?? null) || !array_is_list($transaction['lines'])) {
+                throw new TransportException('Invalid transaction.');
+            }
+            foreach ($transaction['lines'] as $line) {
+                if (!is_bool($line['matched'] ?? null)) {
+                    throw new TransportException('Missing match flag on a transaction line.');
+                }
+                if ($line['matched']) {
+                    yield ['transactionId' => $transaction['id'], 'transactionType' => $transaction['type']] + $line;
+                }
+            }
+        }
+    }
+
+    public function get(string $id, bool $timeDetails = false): array
+    {
+        return $this->api->item($this->api->link('transactions', $id), $id, $timeDetails ? ['timeDetails' => 'true'] : []);
     }
 
     /** @param list<array> $lines Signed amounts or minor units, as in the v1 contract. */
@@ -106,7 +125,7 @@ final readonly class Transactions
     {
         $zone = $date->getTimezone()->getName();
         if ($zone === $date->format('P')) return null;
-        return $zone === 'Z' ? 'UTC' : $zone;
+        return in_array($zone, ['Z', 'GMT', 'Etc/UTC', 'Etc/GMT'], true) ? 'UTC' : $zone;
     }
 
     private static function body(array $lines, string $reason, ?string $timezone): array
