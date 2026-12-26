@@ -15,7 +15,9 @@ $budget = $root . '/budgets/studio';
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? null;
 $method = $_SERVER['REQUEST_METHOD'];
-if ($path === '/api/v1/openapi.json' && $auth === null) {
+if ($path === '/api/v1/openapi.json' && $auth === null && $method === 'GET'
+    && !isset($_SERVER['HTTP_IDEMPOTENCY_KEY']) && !isset($_SERVER['HTTP_IF_MATCH'])
+    && !isset($_SERVER['CONTENT_TYPE']) && file_get_contents('php://input') === '') {
     reply(['openapi' => '3.1.1']);
 }
 if ($auth === 'Bearer redirect' && $path === '/api/v1') {
@@ -95,7 +97,14 @@ if ($method === 'GET') {
         reply(['error' => ['code' => 'snapshot_changed', 'message' => 'Changed']], 409);
     }
     if (str_starts_with($path, '/api/v1/budgets/studio/requests/')) {
-        reply(['requestId' => basename($path), 'version' => '17', 'action' => 'create', 'transactionId' => 'n1']);
+        $id = basename($path);
+        $result = match ($id) {
+            '00000000-0000-4000-8000-000000000001' => ['action' => 'timeChange', 'operations' => 2],
+            '00000000-0000-4000-8000-000000000002' => ['action' => 'timeChange', 'operations' => '2'],
+            '00000000-0000-4000-8000-000000000003' => ['action' => 'create', 'transactionId' => false],
+            default => ['action' => 'create', 'transactionId' => 'n1'],
+        };
+        reply(['requestId' => $id, 'version' => '17'] + $result);
     }
     reply(['error' => ['code' => 'not_found', 'message' => 'Not found']], 404);
 }
@@ -105,19 +114,22 @@ $raw = file_get_contents('php://input');
 $receipt = ['requestId' => $id, 'version' => '17'];
 if ($method === 'DELETE' && $path === '/api/v1/budgets/renamed/tags/t1'
     && ($_SERVER['HTTP_IF_MATCH'] ?? null) === $etag && $raw === '') {
-    reply($receipt + ['action' => 'delete', 'resourceId' => 't1']);
+    reply($receipt + ['action' => 'delete', 'resource' => 'tags', 'resourceId' => 't1']);
 }
 if (($_SERVER['CONTENT_TYPE'] ?? '') === 'application/json') {
     $body = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
     if ($method === 'POST' && $path === '/api/v1/budgets/studio/accounts' && !$_GET
         && $body === ['name' => 'Карта', 'description' => "Билеты\nОтель"]) {
-        reply($receipt + ['action' => 'create', 'resourceId' => 'card'], 201);
+        reply($receipt + ['action' => 'create', 'resource' => 'accounts', 'resourceId' => 'card'], 201);
     }
     if ($method === 'PATCH' && $path === '/api/v1/budgets/studio/accounts/card' && !$_GET
         && $body === ['expectedVersion' => '16', 'description' => '']) {
-        reply($receipt + ['action' => 'edit', 'resourceId' => 'card']);
+        reply($receipt + ['action' => 'edit', 'resource' => 'accounts', 'resourceId' => 'card']);
     }
     if ($method === 'POST' && $path === '/api/v1/budgets/studio/transactions' && $auth === 'Bearer bot') {
+        if (($body['reason'] ?? '') === 'wrong receipt') {
+            reply($receipt + ['action' => 'delete', 'resource' => 'icons', 'resourceId' => 'i1']);
+        }
         reply($receipt + ['action' => 'create', 'transactionId' => 'n1', 'sent' => $body], 201);
     }
     if ($method === 'PATCH' && $path === '/api/v1/budgets/studio/transactions/n1' && $auth === 'Bearer bot') {
@@ -125,7 +137,7 @@ if (($_SERVER['CONTENT_TYPE'] ?? '') === 'application/json') {
     }
     if ($method === 'PATCH' && $path === '/api/v1/budgets/renamed/tags/t1'
         && $body === ['expectedVersion' => '15', 'hidden' => true]) {
-        reply($receipt + ['action' => 'edit', 'resourceId' => 't1']);
+        reply($receipt + ['action' => 'edit', 'resource' => 'tags', 'resourceId' => 't1']);
     }
 }
 reply(['error' => ['code' => 'invalid_parameter', 'message' => 'Unexpected request']], 422);

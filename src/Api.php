@@ -8,6 +8,7 @@ final class Api
 {
     private readonly string $root;
     private readonly \SensitiveParameterValue $token;
+    private ?\CurlHandle $curl = null;
     private ?string $budgetUrl = null;
     private ?array $routes = null;
 
@@ -131,11 +132,33 @@ final class Api
         return strtolower($id);
     }
 
-    private static function receipt(array $result, string $requestId): array
+    private static function receipt(array $result, string $requestId, ?string $expected = null, ?string $path = null): array
     {
-        if (($result['requestId'] ?? null) !== $requestId || !is_string($result['version'] ?? null)
-            || !is_string($result['action'] ?? null) || !isset($result['transactionId']) && !isset($result['resourceId'])) {
+        $action = $result['action'] ?? null;
+        $id = $result['transactionId'] ?? $result['resourceId'] ?? null;
+        if ($action === 'timeChange') {
+            $resource = 'time-changes';
+            $valid = is_int($result['operations'] ?? null) && $result['operations'] >= 0 && $id === null;
+        } elseif (isset($result['transactionId'])) {
+            $resource = 'transactions';
+            $valid = in_array($action, ['create', 'edit', 'void'], true) && !isset($result['resourceId']);
+        } else {
+            $resource = $result['resource'] ?? null;
+            $valid = in_array($resource, ['accounts', 'assets', 'categories', 'sources', 'tags', 'icons'], true)
+                && in_array($action, ['create', 'edit', 'delete', 'merge'], true)
+                && ($action !== 'merge' || is_string($result['targetId'] ?? null) && $result['targetId'] !== '');
+        }
+        if (!$valid || ($result['requestId'] ?? null) !== $requestId
+            || !is_string($result['version'] ?? null) || !preg_match('/^(0|[1-9][0-9]*)$/D', $result['version'])
+            || ($action !== 'timeChange' && (!is_string($id) || $id === ''))
+            || ($expected !== null && $action !== $expected)) {
             throw new TransportException('Invalid write confirmation.');
+        }
+        if ($path !== null) {
+            $parts = explode('/', $path);
+            if ($resource !== $parts[0] || (isset($parts[1]) && $parts[1] !== $id)) {
+                throw new TransportException('Write confirmation for another resource.');
+            }
         }
         return $result;
     }
@@ -167,7 +190,16 @@ final class Api
             }
             $headers[] = 'If-Match: ' . $etag;
         }
-        return self::receipt($this->request($method, $url, $headers, $body), $requestId);
+        $expected = match ($action) {
+            'update' => 'edit',
+            'delete', 'merge', 'void' => $action,
+            default => 'create',
+        };
+        $result = self::receipt($this->request($method, $url, $headers, $body), $requestId, $expected, $path);
+        if ($action === 'merge' && $result['targetId'] !== $body['targetId']) {
+            throw new TransportException('Write confirmation for another merge target.');
+        }
+        return $result;
     }
 
     private function request(string $method, string $url, array $headers = [], ?array $body = null): array
@@ -176,7 +208,10 @@ final class Api
             || preg_match('~[\x00-\x20#\\\\]|\.\./~', $url)) {
             throw new TransportException('Untrusted API link.');
         }
-        $curl = curl_init($url);
+        // Keep the connection pool, never the previous method, body or headers.
+        $curl = $this->curl ??= curl_init();
+        curl_reset($curl);
+        curl_setopt($curl, CURLOPT_URL, $url);
         if (str_starts_with($url, 'http://127.0.0.1')) {
             curl_setopt($curl, CURLOPT_NOPROXY, '*');
         }
@@ -203,7 +238,8 @@ final class Api
         $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $data = json_decode($raw, true, 512, JSON_BIGINT_AS_STRING);
         if ($status >= 400 && is_string($data['error']['code'] ?? null) && is_string($data['error']['message'] ?? null)) {
-            throw new ApiException($status, $data['error']['code'], $data['error']['message']);
+            $error = $data['error'];
+            throw new ApiException($status, $error['code'], $error['message'], array_diff_key($error, ['code' => 1, 'message' => 1]));
         }
         if (!in_array($status, [200, 201], true) || !is_array($data) || array_is_list($data)) {
             throw new TransportException('Unexpected Drengi response.', $status);

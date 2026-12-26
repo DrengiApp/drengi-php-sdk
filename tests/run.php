@@ -82,6 +82,11 @@ try {
     check($receipt['requestId'] === $id && $line['amount'] === '-90071992.54740993');
     check($line['occurredAt'] === '2026-03-30T01:00:00+02:00' && $line['categoryId'] === 'food');
     check($bot->requestStatus($id)['transactionId'] === $receipt['transactionId']);
+    check($bot->requestStatus('00000000-0000-4000-8000-000000000001')['operations'] === 2);
+    fails(TransportException::class, fn() => $bot->requestStatus('00000000-0000-4000-8000-000000000002'));
+    fails(TransportException::class, fn() => $bot->requestStatus('00000000-0000-4000-8000-000000000003'));
+    fails(TransportException::class, fn() => $write->create([$line], Client::requestId(), 'wrong receipt'));
+    check($bot->openApi()['openapi'] === '3.1.1');
     $transfer = $write->createTransfer('cash', 'card', '1.50', 'eur', $start, Client::requestId());
     check(array_column($transfer['sent']['lines'], 'amount') === ['-1.50', '1.50']);
     check($transfer['sent']['timezone'] === 'UTC');
@@ -150,6 +155,7 @@ try {
     $item = $tags->get('t1');
     check($tags->update($item, ['hidden' => true], Client::requestId())['action'] === 'edit');
     check($tags->delete($item, Client::requestId())['action'] === 'delete');
+    check($client->openApi()['openapi'] === '3.1.1');
     fails(InvalidArgumentException::class, fn() => $client->accounts()->delete($item, Client::requestId()));
     $item['actions']['delete']['ifMatch'] .= "\r\nX: header";
     fails(InvalidArgumentException::class, fn() => $tags->delete($item, Client::requestId()));
