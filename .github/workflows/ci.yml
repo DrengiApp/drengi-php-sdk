@@ -26,3 +26,20 @@ jobs:
       - run: composer --no-plugins validate --strict
       - run: composer --no-plugins install --no-interaction --no-scripts --no-progress
       - run: composer --no-plugins test
+
+  integration:
+    name: Drengi 0.9.7 / API v1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.5'
+          extensions: curl
+          coverage: none
+          tools: composer:v2
+      - run: composer --no-plugins install --no-interaction --no-scripts --no-progress
+      - run: bash tests/integration.sh
