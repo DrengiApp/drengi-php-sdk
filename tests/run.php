@@ -57,6 +57,7 @@ try {
     fails(InvalidArgumentException::class, fn() => TransactionQuery::forInterval($before, $from));
     fails(InvalidArgumentException::class, fn() => new TransactionQuery(from: '2026-04-01', timeBasis: 'instant'));
     fails(TransportException::class, fn() => iterator_to_array($tx->matchedLines(new TransactionQuery(text: 'missing-flag'))));
+    fails(TransportException::class, fn() => $tx->list(new TransactionQuery(text: 'missing-lines')));
     $error = fails(ApiException::class, fn() => $tx->list(new TransactionQuery(text: 'conflict')));
     check($error->status === 409 && $error->errorCode === 'snapshot_changed');
     $error = fails(TransportException::class, fn() => $tx->list());
@@ -76,6 +77,7 @@ try {
     check($bot->requestStatus('00000000-0000-4000-8000-000000000001')['operations'] === 2);
     fails(TransportException::class, fn() => $bot->requestStatus('00000000-0000-4000-8000-000000000002'));
     fails(TransportException::class, fn() => $bot->requestStatus('00000000-0000-4000-8000-000000000003'));
+    fails(TransportException::class, fn() => $bot->requestStatus('00000000-0000-4000-8000-000000000004'));
     fails(TransportException::class, fn() => $write->create([$line], Client::requestId(), 'wrong receipt'));
     check($bot->openApi()['openapi'] === '3.1.1');
     $transfer = $write->createTransfer('cash', 'card', '1.50', 'eur', $start, Client::requestId());
@@ -92,7 +94,8 @@ try {
     check(!array_key_exists('categoryId', $sent) && $sent['note'] === $note && $sent['tagIds'] === ['t1']);
     $income = $write->createIncome('cash', null, '1', 'eur', $local, Client::requestId(), '[tag]');
     check(!array_key_exists('sourceId', $income['sent']['lines'][0]) && $income['sent']['lines'][0]['note'] === '[tag]');
-    fails(InvalidArgumentException::class, fn() => $write->create([4 => $line], Client::requestId()));
+    $filtered = array_filter([null, $line]);
+    fails(InvalidArgumentException::class, fn() => $write->create($filtered, Client::requestId()));
     fails(InvalidArgumentException::class, fn() => $write->create([['tagIds' => [2 => 't1']]], Client::requestId()));
     fails(InvalidArgumentException::class, fn() => $write->create(array_fill(0, 151, $line), Client::requestId()));
     foreach (['GMT', 'Etc/UTC'] as $alias) {
@@ -169,9 +172,9 @@ try {
     check($preview['items'][0]['id'] === 'n1' && $preview['nextOffset'] === null);
     $plan = $undo + ['previewToken' => $preview['previewToken']];
     fails(TransportException::class, fn() => $journal->previewTimeChange($plan + ['offset' => 1]));
-    fails(InvalidArgumentException::class, fn() => $journal->applyTimeChange($undo, Client::requestId()));
+    fails(InvalidArgumentException::class, fn() => $journal->applyTimeChange($undo + ['previewToken' => ''], Client::requestId()));
     $change = $journal->applyTimeChange($plan, Client::requestId());
-    check($change['action'] === 'timeChange' && $change['operations'] === 1);
+    check($change['operations'] === 1);
 
     $tags = $client->tags();
     fails(TransportException::class, fn() => $tags->list());

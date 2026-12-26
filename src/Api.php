@@ -92,10 +92,15 @@ final class Api
 
     public static function id(string $id): string
     {
-        if (!preg_match('/^[a-zA-Z0-9_-]{1,160}$/D', $id)) {
+        if (!self::isId($id)) {
             throw new \InvalidArgumentException('Invalid resource ID.');
         }
         return $id;
+    }
+
+    public static function isId(mixed $id): bool
+    {
+        return is_string($id) && preg_match('/^[a-zA-Z0-9_-]{1,160}$/D', $id) === 1;
     }
 
     public function get(string $url, array $query = []): array
@@ -183,11 +188,11 @@ final class Api
             $resource = $result['resource'] ?? null;
             $valid = in_array($resource, ['accounts', 'assets', 'categories', 'sources', 'tags', 'icons'], true)
                 && in_array($action, ['create', 'edit', 'delete', 'merge'], true)
-                && ($action !== 'merge' || is_string($result['targetId'] ?? null) && $result['targetId'] !== '');
+                && ($action !== 'merge' || self::isId($result['targetId'] ?? null));
         }
         if (!$valid || ($result['requestId'] ?? null) !== $requestId
             || !is_string($result['version'] ?? null) || !preg_match('/^(0|[1-9][0-9]*)$/D', $result['version'])
-            || ($action !== 'timeChange' && (!is_string($id) || $id === ''))
+            || ($action !== 'timeChange' && !self::isId($id))
             || ($expected !== null && $action !== $expected)) {
             throw new TransportException('Invalid write confirmation.');
         }

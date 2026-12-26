@@ -18,6 +18,11 @@ final readonly class Transactions
     {
         foreach ($this->api->pages($this->page($query)) as $page) {
             foreach ($page['items'] as $item) {
+                if (!Api::isId($item['id'] ?? null) || !is_string($item['type'] ?? null)
+                    || !is_string($item['version'] ?? null)
+                    || !is_array($item['lines'] ?? null) || !array_is_list($item['lines'])) {
+                    throw new TransportException('Invalid transaction.');
+                }
                 yield $item;
             }
         }
@@ -33,10 +38,6 @@ final readonly class Transactions
     public function matchedLines(TransactionQuery $query = new TransactionQuery()): \Generator
     {
         foreach ($this->iterate($query) as $transaction) {
-            if (!is_string($transaction['id'] ?? null) || !is_string($transaction['type'] ?? null)
-                || !is_array($transaction['lines'] ?? null) || !array_is_list($transaction['lines'])) {
-                throw new TransportException('Invalid transaction.');
-            }
             foreach ($transaction['lines'] as $line) {
                 if (!is_bool($line['matched'] ?? null)) {
                     throw new TransportException('Missing match flag on a transaction line.');

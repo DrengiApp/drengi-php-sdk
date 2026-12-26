@@ -16,7 +16,13 @@ final readonly class Catalog
     /** @return list<array{id:string, name:string, version:string, ...}> */
     public function list(): array
     {
-        return $this->api->collection($this->api->link($this->collection), $this->query)['items'];
+        $items = $this->api->collection($this->api->link($this->collection), $this->query)['items'];
+        foreach ($items as $item) {
+            if (!Api::isId($item['id'] ?? null)) {
+                throw new TransportException('Missing or invalid catalog ID.');
+            }
+        }
+        return $items;
     }
 
     /** @return array<string|int, array{id:string, name:string, version:string, ...}> */
@@ -24,9 +30,9 @@ final readonly class Catalog
     {
         $byId = [];
         foreach ($this->list() as $item) {
-            $id = $item['id'] ?? null;
-            if (!is_string($id) || $id === '' || isset($byId[$id])) {
-                throw new TransportException('Missing or duplicate catalog ID.');
+            $id = $item['id'];
+            if (isset($byId[$id])) {
+                throw new TransportException('Duplicate catalog ID.');
             }
             $byId[$id] = $item;
         }

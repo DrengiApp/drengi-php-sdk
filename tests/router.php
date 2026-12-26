@@ -102,28 +102,33 @@ if ($method === 'GET') {
         reply(['id' => 'n1', 'lines' => [['recordedZone' => 'Europe/Berlin']]]);
     }
     if ($path === '/api/v1/budgets/studio/transactions') {
+        $row = ['id' => isset($_GET['cursor']) ? 'n2' : 'n1', 'type' => 'transfer', 'version' => '17',
+            'lines' => [['matched' => false, 'role' => 'from'], ['matched' => true, 'role' => 'to']]];
         if (isset($_GET['timeBasis']) || ($_GET['cursor'] ?? '') === 'more') {
             $more = isset($_GET['cursor']);
-            $row = ['id' => $more ? 'n2' : 'n1', 'type' => 'transfer',
-                'lines' => [['matched' => false, 'role' => 'from'], ['matched' => true, 'role' => 'to']]];
             reply(['items' => [$row], 'query' => $_GET,
                 'links' => ['next' => $more ? null : "$budget/transactions?cursor=more"]]);
         }
         if (($_GET['text'] ?? '') === 'missing-flag') {
-            reply(['items' => [['id' => 'n1', 'type' => 'income', 'lines' => [['id' => '1']]]], 'links' => ['next' => null]]);
+            unset($row['lines'][0]['matched']);
+            reply(['items' => [$row], 'links' => ['next' => null]]);
+        }
+        if (($_GET['text'] ?? '') === 'missing-lines') {
+            unset($row['lines']);
+            reply(['items' => [$row], 'links' => ['next' => null]]);
         }
         if (isset($_GET['cursor'])) {
             if ($_SERVER['QUERY_STRING'] !== 'cursor=opaque%2B%2F') {
                 reply(['error' => ['code' => 'invalid_parameter', 'message' => 'Cursor changed']], 422);
             }
-            reply(['items' => [['id' => 'n2']], 'links' => ['next' => null]]);
+            reply(['items' => [$row], 'links' => ['next' => null]]);
         }
         $next = match ($_GET['text'] ?? '') {
             'A & Б' => "$budget/transactions?cursor=opaque%2B%2F",
             'conflict' => "$budget/changed",
             default => 'https://drengi.example.com/api/v1/budgets/studio/transactions',
         };
-        reply(['items' => [['id' => 'n1']], 'links' => ['next' => $next]]);
+        reply(['items' => [$row], 'links' => ['next' => $next]]);
     }
     if ($path === '/api/v1/budgets/studio/changed') {
         reply(['error' => ['code' => 'snapshot_changed', 'message' => 'Changed']], 409);
@@ -134,6 +139,7 @@ if ($method === 'GET') {
             '00000000-0000-4000-8000-000000000001' => ['action' => 'timeChange', 'operations' => 2],
             '00000000-0000-4000-8000-000000000002' => ['action' => 'timeChange', 'operations' => '2'],
             '00000000-0000-4000-8000-000000000003' => ['action' => 'create', 'transactionId' => false],
+            '00000000-0000-4000-8000-000000000004' => ['action' => 'create', 'transactionId' => ' '],
             default => ['action' => 'create', 'transactionId' => 'n1'],
         };
         reply(['requestId' => $id, 'version' => '17'] + $result);
