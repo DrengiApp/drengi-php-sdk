@@ -155,8 +155,28 @@ foreach (array_chunk(array_column($gallery, 'id'), 100) as $ids) {
 
 В `icons(ids: …)` передай от 1 до 100 ID. Сервер пропускает повторы и неизвестные
 ID. Для одной неизвестной иконки `icon()` вернёт ошибку `404`. Оба метода
-принимают `format` и по умолчанию возвращают ссылки. Назначить иконку счёту
-или папке можно в интерфейсе Дренег.
+принимают `format` и по умолчанию возвращают ссылки.
+
+Начиная с Drengi 0.9.7 можно менять галерею и привязки через API.
+SDK отправляет картинку в JSON как `data:` URL. Подойдут PNG, JPEG и WebP
+до 5 МиБ и 16 Мп. Для каждого действия сохраняй свой UUID и параметры до отправки.
+
+```php
+$fields = ['url' => 'data:image/png;base64,' . base64_encode($pngBytes)];
+$created = $client->createIcon($fields, $uploadId);
+$accounts = $client->accounts();
+$card = $accounts->get('card');
+$accounts->update($card, ['iconId' => $created['resourceId']], $assignId);
+```
+
+Для снятия передай `['iconId' => null]`. Перед каждой правкой перечитай карточку.
+В `updateIcon($icon, $fields, $requestId)` передай новый `url`, если нужно заменить
+картинку сразу во всех связанных счетах и папках. Поле `resetUrl: true` меняет
+публичную ссылку, в том числе без замены картинки. Старый адрес перестанет работать.
+
+Для `deleteIcon($icon, $requestId)` нужна свободная иконка с `actions.delete`.
+SDK отправит `If-Match` из карточки. Зависимости видны в `accountIds` и `folderIds`
+занятой иконки, а при ошибке `409 catalog_in_use` — в `$e->details`.
 
 ## Запись
 

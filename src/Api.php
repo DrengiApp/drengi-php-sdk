@@ -258,7 +258,7 @@ final class Api
         }
         if ($body !== null) {
             $headers[] = 'Content-Type: application/json';
-            curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode((object) $body, JSON_THROW_ON_ERROR));
+            curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode((object) $body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
         }
         curl_setopt_array($curl, [
             CURLOPT_CUSTOMREQUEST => $method,

@@ -41,6 +41,7 @@ if ($path === '/api/v1/budgets/studio') {
         $data['links']['transactions'] = "$budget/transactions";
         $data['links']['accounts'] = "$budget/accounts";
         $data['links']['icons'] = "$budget/icons";
+        $data['actions']['createIcon'] = ['method' => 'POST', 'href' => "$budget/icons"];
         $data['actions']['createAccount'] = ['method' => 'POST', 'href' => "$budget/accounts"];
     }
     reply($data);
@@ -59,6 +60,11 @@ if ($method === 'GET') {
         reply(['items' => [], 'links' => ['next' => "$budget/loop?page=$next"]]);
     }
     $icon = ['id' => 'i1', 'createdAt' => null, 'links' => ['self' => "$budget/icons/i1"]];
+    $icon['version'] = '16';
+    $icon['actions'] = [
+        'update' => ['method' => 'PATCH', 'href' => "$budget/icons/i1"],
+        'delete' => ['method' => 'DELETE', 'href' => "$budget/icons/i1", 'ifMatch' => $etag],
+    ];
     $icon['url'] = 'https://drengi.example.com/icons/example.png';
     $inline = $icon;
     $inline['url'] = 'data:image/png;base64,iVBORw0KGgo=';
@@ -138,12 +144,24 @@ if ($method === 'GET') {
 $id = $_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? '';
 $raw = file_get_contents('php://input');
 $receipt = ['requestId' => $id, 'version' => '17'];
+if ($method === 'DELETE' && $path === '/api/v1/budgets/studio/icons/i1'
+    && ($_SERVER['HTTP_IF_MATCH'] ?? null) === $etag && $raw === '') {
+    reply(['error' => ['code' => 'catalog_in_use', 'message' => 'In use', 'accountIds' => ['card'], 'folderIds' => []]], 409);
+}
 if ($method === 'DELETE' && $path === '/api/v1/budgets/renamed/tags/t1'
     && ($_SERVER['HTTP_IF_MATCH'] ?? null) === $etag && $raw === '') {
     reply($receipt + ['action' => 'delete', 'resource' => 'tags', 'resourceId' => 't1']);
 }
 if (($_SERVER['CONTENT_TYPE'] ?? '') === 'application/json') {
     $body = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+    if ($method === 'POST' && $path === '/api/v1/budgets/studio/icons'
+        && $body === ['url' => 'data:image/png;base64,iVBORw0KGgo=']) {
+        reply($receipt + ['action' => 'create', 'resource' => 'icons', 'resourceId' => 'i2'], 201);
+    }
+    if ($method === 'PATCH' && $path === '/api/v1/budgets/studio/icons/i1'
+        && $body === ['expectedVersion' => '16', 'resetUrl' => true]) {
+        reply($receipt + ['action' => 'edit', 'resource' => 'icons', 'resourceId' => 'i1']);
+    }
     if ($method === 'POST' && $path === '/api/v1/budgets/studio/accounts' && !$_GET
         && $body === ['name' => 'Карта', 'description' => "Билеты\nОтель"]) {
         reply($receipt + ['action' => 'create', 'resource' => 'accounts', 'resourceId' => 'card'], 201);

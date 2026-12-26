@@ -62,7 +62,7 @@ final readonly class Client
     /**
      * @param list<string>|null $ids Omit for the entire gallery, or pass 1–100 IDs.
      * @param 'url'|'data' $format
-     * @return list<array{id:string, createdAt:?string, url:string, links:array{self:string}}>
+     * @return list<array{id:string, createdAt:?string, url:string, links:array{self:string}, version?:string, actions?:array, ...}>
      */
     public function icons(?array $ids = null, string $format = 'url'): array
     {
@@ -83,12 +83,37 @@ final readonly class Client
 
     /**
      * @param 'url'|'data' $format
-     * @return array{id:string, createdAt:?string, url:string, links:array{self:string}}
+     * @return array{id:string, createdAt:?string, url:string, links:array{self:string}, version?:string, actions?:array, ...}
      */
     public function icon(string $id, string $format = 'url'): array
     {
         self::checkIconFormat($format);
         return $this->api->item($this->api->link('icons', $id), $id, compact('format'));
+    }
+
+    private function iconCatalog(): Catalog
+    {
+        return new Catalog($this->api, 'icons', 'createIcon');
+    }
+
+    /** @param array{url:string, reason?:string} $fields Inline PNG, JPEG or WebP data URL. */
+    public function createIcon(array $fields, string $requestId): array
+    {
+        return $this->iconCatalog()->create($fields, $requestId);
+    }
+
+    /** @param array{url?:string, resetUrl?:true, reason?:string} $fields Replace the image, rotate the public URL or both. */
+    public function updateIcon(array $icon, array $fields, string $requestId): array
+    {
+        if (!isset($icon['version'])) {
+            throw new \LogicException('Read a versioned icon before updating it.');
+        }
+        return $this->iconCatalog()->update($icon, $fields, $requestId);
+    }
+
+    public function deleteIcon(array $icon, string $requestId): array
+    {
+        return $this->iconCatalog()->delete($icon, $requestId);
     }
 
     private static function checkIconFormat(string $format): void

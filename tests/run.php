@@ -185,6 +185,12 @@ try {
         fails(InvalidArgumentException::class, fn() => $client->icons($ids));
     }
     fails(InvalidArgumentException::class, fn() => $client->icon('../i1'));
+    check($client->createIcon(['url' => $inline['url']], Client::requestId())['resourceId'] === 'i2');
+    check($client->updateIcon($icon, ['resetUrl' => true], Client::requestId())['action'] === 'edit');
+    fails(LogicException::class, fn() => $client->updateIcon(['id' => 'i1'], ['resetUrl' => true], Client::requestId()));
+    $busy = fails(ApiException::class, fn() => $client->deleteIcon($icon, Client::requestId()));
+    check($busy->status === 409 && $busy->errorCode === 'catalog_in_use');
+    check($busy->details === ['accountIds' => ['card'], 'folderIds' => []]);
 
     $tags = $client->tags();
     fails(TransportException::class, fn() => $tags->list());
